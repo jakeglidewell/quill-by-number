@@ -28,7 +28,7 @@ h1,h2,p{margin:0}
 .btn{font:inherit;font-weight:600;border:0;border-radius:10px;padding:12px 16px;cursor:pointer;width:100%}
 .btn-photo{background:var(--accent);color:#fff}
 .btn-print{background:var(--ink);color:#fff}
-.btn:focus-visible,input:focus-visible,select:focus-visible,.tabs button:focus-visible{outline:3px solid var(--focus);outline-offset:2px}
+.btn:focus-visible,input:focus-visible,select:focus-visible,.tabs button:focus-visible,.key button:focus-visible{outline:3px solid var(--focus);outline-offset:2px}
 .stack{display:flex;flex-direction:column;gap:6px}
 .error{color:#a3212b;font-size:13.5px;font-weight:600}
 .field{display:flex;flex-direction:column;gap:6px;border:0;padding:0;margin:0;min-width:0}
@@ -61,7 +61,18 @@ hr{border:0;border-top:1px solid var(--rule);margin:0;width:100%}
 .status{color:rgba(255,255,255,.9);font-size:13.5px;font-variant-numeric:tabular-nums;text-align:center}
 .key{background:var(--tray);border-radius:12px;padding:14px 16px;width:100%;max-width:760px;flex:none}
 .key ol{list-style:none;margin:0;padding:0;display:grid;grid-template-columns:repeat(auto-fill,minmax(170px,1fr));gap:6px 20px}
-.key li{display:flex;align-items:center;gap:8px;min-width:0}
+.key li{min-width:0}
+.key .item{font:inherit;color:inherit;text-align:left;display:flex;align-items:center;gap:8px;width:100%;min-width:0;border:0;background:none;border-radius:8px;padding:3px 6px;cursor:pointer}
+.key .item:hover{background:#e7eae3}
+.key .item[aria-pressed=true]{background:#fff;box-shadow:0 0 0 2px var(--ink)}
+.edit{display:flex;align-items:center;gap:10px;flex-wrap:wrap;padding-bottom:12px;margin-bottom:10px;border-bottom:1px solid var(--rule)}
+.edit input[type=color]{width:46px;height:34px;padding:2px;border:1px solid var(--rule);border-radius:8px;background:#fff;cursor:pointer;flex:none}
+.edit .arrow{color:var(--muted);font-size:18px;line-height:1}
+.into{display:flex;flex-wrap:wrap;gap:6px;flex:1;min-width:0}
+.into button{font:inherit;font-weight:600;font-variant-numeric:tabular-nums;display:inline-flex;align-items:center;gap:5px;border:1px solid var(--rule);background:#fff;color:var(--ink);border-radius:999px;padding:3px 10px 3px 4px;cursor:pointer}
+.into button:hover{border-color:var(--ink)}
+.into .sw{width:20px;height:20px}
+.reset{font:inherit;font-size:13px;font-weight:600;border:1px solid var(--rule);background:#fff;color:var(--ink);border-radius:999px;padding:5px 12px;cursor:pointer}
 .sw{width:26px;height:26px;flex:none}
 .key b{font-variant-numeric:tabular-nums;min-width:1.3em;text-align:right}
 .key .nm{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
@@ -156,6 +167,12 @@ body.dragging .drop{display:flex}
     <div id="sheet" class="sheet"></div>
     <p id="status" class="status" aria-live="polite"></p>
     <section class="key" aria-label="Color key">
+      <div id="edit" class="edit" hidden>
+        <input type="color" id="recolor" title="Change this color" aria-label="Change this color">
+        <span class="arrow" aria-hidden="true">→</span>
+        <div id="into" class="into"></div>
+        <button id="reset" class="reset" type="button" hidden>Reset</button>
+      </div>
       <ol id="key"></ol>
     </section>
   </main>
@@ -654,6 +671,27 @@ function traceRegions(lab, W, H, iters, regionColor, nColors) {
   return { lineD: line.join(''), fillD: fills.map(f => f.join('')) };
 }
 
+/* Give each key entry its color, lightness and nearest paper name. A color the user changed
+   by hand replaces the one picked from the photo. */
+function describe(palette, cen, recolor) {
+  for (const p of palette) {
+    let lab;
+    if (recolor && recolor[p.k]) { p.hex = recolor[p.k]; lab = hexToLab(p.hex); }
+    else {
+      lab = [cen[p.k * 3], cen[p.k * 3 + 1] / CHROMA, cen[p.k * 3 + 2] / CHROMA];
+      p.hex = labToHex(lab[0], lab[1], lab[2]);
+    }
+    p.L = lab[0]; p.name = nearestName(lab[0], lab[1], lab[2]);
+  }
+  const byName = new Map();
+  palette.forEach(p => { if (!byName.has(p.name)) byName.set(p.name, []); byName.get(p.name).push(p); });
+  for (const group of byName.values()) {
+    group.sort((a, b) => b.L - a.L);
+    if (group.length === 2) { group[0].name += ', lighter'; group[1].name += ', darker'; }
+    else if (group.length > 2) group.forEach((p, i) => { p.name += `, shade ${i + 1} of ${group.length}`; });
+  }
+}
+
 /* ================= photo -> pattern ================= */
 function buildTemplate(rgba, W, H, opt) {
   const N = W * H, ppm = opt.ppm, minPx = opt.minMm * ppm, cen = opt.palette, K = cen.length / 3;
@@ -673,7 +711,7 @@ function buildTemplate(rgba, W, H, opt) {
       const x = P[0][i] - cen[k * 3], y = P[1][i] - cen[k * 3 + 1], z = P[2][i] - cen[k * 3 + 2], d = x * x + y * y + z * z;
       if (d < bd) { bd = d; best = k; }
     }
-    cls[i] = best;
+    cls[i] = opt.merge ? opt.merge[best] : best;   // a number replaced by hand becomes the other color
   }
   smoothLabels(cls, W, H, K, 1);            // clear single-pixel speckle
 
@@ -763,16 +801,8 @@ function buildTemplate(rgba, W, H, opt) {
   const remap = new Int32Array(K).fill(-1);
   order.forEach((k, i) => { remap[k] = i; });
 
-  const palette = order.map(k => {
-    const L = cen[k * 3], a = cen[k * 3 + 1] / CHROMA, b = cen[k * 3 + 2] / CHROMA;
-    return { hex: labToHex(L, a, b), L, name: nearestName(L, a, b), share: 0 };
-  });
-  const byName = new Map();
-  palette.forEach(p => { if (!byName.has(p.name)) byName.set(p.name, []); byName.get(p.name).push(p); });
-  for (const group of byName.values()) {
-    if (group.length === 2) { group[0].name += ', lighter'; group[1].name += ', darker'; }
-    else if (group.length > 2) group.forEach((p, i) => { p.name += `, shade ${i + 1} of ${group.length}`; });
-  }
+  const palette = order.map(k => ({ k, share: 0 }));
+  describe(palette, cen, opt.recolor);
 
   const regions = [], regionColor = new Int32Array(comp.n);
   const fsMin = 1.0 * ppm, fsMax = 3.4 * ppm;
@@ -804,8 +834,12 @@ function svgFor(res, o) {
   let s = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="${-PAD} ${-PAD} ${W + 2 * PAD} ${H + 2 * PAD}" role="img" aria-label="${o.fills ? 'Colored preview' : 'Numbered quilling pattern'}">`;
   s += `<rect x="0" y="0" width="${W}" height="${H}" fill="#fff"/>`;
   if (o.fills) res.palette.forEach((p, i) => {
-    s += `<path d="${res.fillD[i]}" fill="${p.hex}" stroke="${p.hex}" stroke-width="0.8" stroke-linejoin="round" fill-rule="evenodd"/>`;
+    s += `<path data-c="${i}" d="${res.fillD[i]}" fill="${p.hex}" stroke="${p.hex}" stroke-width="0.8" stroke-linejoin="round" fill-rule="evenodd"/>`;
   });
+  else if (o.highlight >= 0) {     // show where the selected number is
+    const p = res.palette[o.highlight];
+    s += `<path data-c="${o.highlight}" d="${res.fillD[o.highlight]}" fill="${p.hex}" stroke="${p.hex}" stroke-width="0.8" stroke-linejoin="round" fill-rule="evenodd"/>`;
+  }
   s += `<path d="${res.lineD}" fill="none" stroke="${st.color}" stroke-width="${r2(st.mm * res.lineScale * res.ppm)}" stroke-linejoin="round" stroke-linecap="round"/>`;
   if (o.numbers) {
     s += `<g font-family="Helvetica, Arial, sans-serif" text-anchor="middle" fill="${st.number}">`;
@@ -835,9 +869,15 @@ const els = {
   pick: $('pick'), file: $('file'), error: $('error'), colors: $('colors'), colorsOut: $('colorsOut'),
   detail: $('detail'), size: $('size'), numbers: $('numbers'),
   print: $('print'), sheet: $('sheet'), status: $('status'), key: $('key'), printRoot: $('printRoot'),
-  pageStyle: $('pageStyle')
+  pageStyle: $('pageStyle'), edit: $('edit'), recolor: $('recolor'), into: $('into'), reset: $('reset')
 };
-const state = { src: null, sample: true, view: 'template', res: null, timer: 0, pal: null };
+const state = { src: null, sample: true, view: 'template', res: null, timer: 0, pal: null, edit: null, sel: null };
+
+/* Hand edits to the key. `merge[k]` is the color that color k has been replaced by (itself
+   when untouched); `color[k]` is a hand-picked color or null. Both are indexed by the color's
+   place in the picked palette, so they survive changes to Detail and Size. */
+const freshEdit = n => ({ merge: Int32Array.from({ length: n }, (_, i) => i), color: new Array(n).fill(null) });
+const hasEdits = () => !!state.edit && (state.edit.color.some(Boolean) || state.edit.merge.some((t, i) => t !== i));
 
 /* Detail 1..10 -> narrowest piece in millimeters at print size. Each step shrinks it by the
    same ratio, so the slider feels even from big simple shapes down to tiny ones. */
@@ -895,12 +935,13 @@ function run() {
     const aw = Math.max(8, Math.round(src.width * s)), ah = Math.max(8, Math.round(src.height * s));
     const px = scaleTo(src, aw, ah).getContext('2d').getImageData(0, 0, aw, ah).data;
     state.pal = { colors: o.colors, cen: pickPalette(px, aw, ah, o.colors) };
+    state.edit = freshEdit(state.pal.cen.length / 3); state.sel = null;
   }
 
   const density = Math.min(PX_PER_MM.max, Math.max(PX_PER_MM.min, PX_PER_PIECE / o.minMm));
   const W = Math.max(40, Math.round(lay.wmm * density)), H = Math.max(40, Math.round(lay.hmm * density));
   const data = scaleTo(src, W, H).getContext('2d').getImageData(0, 0, W, H).data;
-  const res = buildTemplate(data, W, H, { palette: state.pal.cen, minMm: o.minMm, ppm: W / lay.wmm });
+  const res = buildTemplate(data, W, H, { palette: state.pal.cen, merge: state.edit.merge, recolor: state.edit.color, minMm: o.minMm, ppm: W / lay.wmm });
   res.wmm = lay.wmm; res.hmm = lay.hmm; res.land = lay.land;
   state.res = res;
   render();
@@ -922,11 +963,35 @@ function render() {
   } else if (state.view === 'color') {
     els.sheet.innerHTML = svgFor(res, { fills: true, lines: 'soft', numbers: false });
   } else {
-    els.sheet.innerHTML = svgFor(res, { fills: false, lines: o.lines, numbers: o.numbers });
+    els.sheet.innerHTML = svgFor(res, { fills: false, lines: o.lines, numbers: o.numbers, highlight: selected() });
   }
   els.status.textContent = `${state.sample ? 'Sample · ' : ''}${inches(res.wmm)} × ${inches(res.hmm)} in · ${res.regions.length} areas`;
+  renderKey();
+  const i = selected();
+  if (i >= 0) els.recolor.value = res.palette[i].hex;
+}
+
+/* Which key entry is selected, as its place in the key (-1 for none). */
+function selected() {
+  const i = state.res ? state.res.palette.findIndex(p => p.k === state.sel) : -1;
+  if (i < 0) state.sel = null;
+  return i;
+}
+
+/* The key, plus the edit row for the selected number: a color well to change its color, and
+   the other numbers to replace it with. The color well itself is never rebuilt, so it keeps
+   working while the color picker is open. */
+function renderKey() {
+  const res = state.res, sel = selected();
   els.key.innerHTML = res.palette.map((p, i) =>
-    `<li title="${p.name}, ${pct(p)} of the picture">${swatch(p)}<b>${i + 1}</b><span class="nm">${p.name}</span><span class="ct">${pct(p)}</span></li>`).join('');
+    `<li><button type="button" class="item" data-k="${p.k}" aria-pressed="${i === sel}" title="${p.name}, ${pct(p)} of the picture">` +
+    `${swatch(p)}<b>${i + 1}</b><span class="nm">${p.name}</span><span class="ct">${pct(p)}</span></button></li>`).join('');
+  els.edit.hidden = sel < 0 && !hasEdits();
+  els.recolor.hidden = sel < 0;
+  els.edit.querySelector('.arrow').hidden = sel < 0 || res.palette.length < 2;
+  els.into.innerHTML = sel < 0 ? '' : res.palette.map((p, i) => i === sel ? '' :
+    `<button type="button" data-into="${p.k}" title="Replace every ${sel + 1} with ${i + 1}">${swatch(p)}${i + 1}</button>`).join('');
+  els.reset.hidden = !hasEdits();
 }
 
 /* Page 1: the colored picture at its real size. Page 2: the numbered pattern, as large as
@@ -1014,6 +1079,39 @@ document.querySelectorAll('.tabs button').forEach(b => b.addEventListener('click
   document.querySelectorAll('.tabs button').forEach(x => x.setAttribute('aria-pressed', String(x === b)));
   render();
 }));
+
+// Click a number in the key to select it (click again to let go).
+els.key.addEventListener('click', e => {
+  const b = e.target.closest('button[data-k]');
+  if (!b) return;
+  const k = +b.dataset.k;
+  state.sel = state.sel === k ? null : k;
+  render();
+  els.key.querySelector(`button[data-k="${k}"]`)?.focus();
+});
+// Replace every area of the selected number with another number.
+els.into.addEventListener('click', e => {
+  const b = e.target.closest('button[data-into]');
+  if (!b || state.sel === null) return;
+  const from = state.sel, to = +b.dataset.into, m = state.edit.merge;
+  for (let k = 0; k < m.length; k++) if (m[k] === from) m[k] = to;
+  state.sel = to;
+  schedule();
+});
+// Change the selected number's color. Only that color is repainted, so dragging stays smooth.
+els.recolor.addEventListener('input', () => {
+  const res = state.res, i = selected();
+  if (i < 0) return;
+  state.edit.color[state.sel] = els.recolor.value;
+  describe(res.palette, state.pal.cen, state.edit.color);
+  const hex = res.palette[i].hex;
+  els.sheet.querySelectorAll(`[data-c="${i}"]`).forEach(n => { n.setAttribute('fill', hex); n.setAttribute('stroke', hex); });
+  renderKey();
+});
+els.reset.addEventListener('click', () => {
+  state.edit = freshEdit(state.pal.cen.length / 3); state.sel = null;
+  schedule();
+});
 
 els.print.addEventListener('click', () => { buildPrint(); window.print(); });
 window.addEventListener('beforeprint', buildPrint);
