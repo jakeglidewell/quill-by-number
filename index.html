@@ -24,14 +24,12 @@ h1,h2,p{margin:0}
 .brand{display:flex;gap:12px;align-items:center}
 .brand svg{width:44px;height:44px;flex:none}
 .brand h1{font-size:22px;line-height:1.1;letter-spacing:-.01em}
-.brand p{color:var(--muted);font-size:13.5px;margin-top:3px}
 
 .btn{font:inherit;font-weight:600;border:0;border-radius:10px;padding:12px 16px;cursor:pointer;width:100%}
 .btn-photo{background:var(--accent);color:#fff}
 .btn-print{background:var(--ink);color:#fff}
 .btn:focus-visible,input:focus-visible,select:focus-visible,.tabs button:focus-visible{outline:3px solid var(--focus);outline-offset:2px}
 .stack{display:flex;flex-direction:column;gap:6px}
-.hint{color:var(--muted);font-size:12.5px}
 .error{color:#a3212b;font-size:13.5px;font-weight:600}
 .field{display:flex;flex-direction:column;gap:6px;border:0;padding:0;margin:0;min-width:0}
 .field-top{display:flex;justify-content:space-between;align-items:baseline;gap:8px}
@@ -41,6 +39,14 @@ input[type=range]{width:100%;accent-color:var(--mat);margin:0}
 select{font:inherit;padding:8px 10px;border:1px solid var(--rule);border-radius:8px;background:#fff;color:var(--ink);width:100%}
 .opt{display:flex;gap:8px;align-items:center;font-weight:400;font-size:14px}
 .opt input{accent-color:var(--mat);margin:0}
+.seg{display:grid;grid-template-columns:1fr 1fr;background:#e4e8e0;border-radius:9px;padding:3px;gap:3px}
+.seg label{position:relative;cursor:pointer}
+.seg input{position:absolute;inset:0;opacity:0;margin:0;cursor:pointer}
+.seg span{display:flex;align-items:center;justify-content:center;gap:8px;padding:7px 8px;border-radius:7px;color:var(--muted)}
+.seg input:checked+span{background:#fff;color:var(--ink);box-shadow:0 1px 2px rgba(0,0,0,.16)}
+.seg input:focus-visible+span{outline:3px solid var(--focus);outline-offset:2px}
+.ln{display:block;width:20px;border-top:2px solid #3a3a3a}
+.ln.faint{border-top-color:#b4b4b4}
 hr{border:0;border-top:1px solid var(--rule);margin:0;width:100%}
 
 .stage{background-color:var(--mat);
@@ -54,8 +60,7 @@ hr{border:0;border-top:1px solid var(--rule);margin:0;width:100%}
 .sheet svg,.sheet canvas{display:block;width:100%;height:auto}
 .status{color:rgba(255,255,255,.9);font-size:13.5px;font-variant-numeric:tabular-nums;text-align:center}
 .key{background:var(--tray);border-radius:12px;padding:14px 16px;width:100%;max-width:760px;flex:none}
-.key h2{font-size:12.5px;letter-spacing:.08em;text-transform:uppercase;color:var(--muted);margin-bottom:8px}
-.key ol{list-style:none;margin:0;padding:0;display:grid;grid-template-columns:repeat(auto-fill,minmax(215px,1fr));gap:6px 20px}
+.key ol{list-style:none;margin:0;padding:0;display:grid;grid-template-columns:repeat(auto-fill,minmax(170px,1fr));gap:6px 20px}
 .key li{display:flex;align-items:center;gap:8px;min-width:0}
 .sw{width:26px;height:26px;flex:none}
 .key b{font-variant-numeric:tabular-nums;min-width:1.3em;text-align:right}
@@ -83,16 +88,15 @@ body.dragging .drop{display:flex}
   .p-pic{margin:0 auto}
   .p-pic svg{display:block;width:100%;height:100%}
   .p-foot{margin:2mm 0 0;text-align:center;font-size:7.5pt;color:#9a9a9a}
-  .p-page h1{font-size:17pt;margin:0 0 5mm}
   .p-key{display:flex;gap:9mm;align-items:flex-start}
   .p-thumb{flex:none}
   .p-thumb svg{display:block;width:100%;height:auto}
   .p-key table{border-collapse:collapse;font-size:10.5pt}
-  .p-key th{text-align:left;font-size:8pt;letter-spacing:.06em;text-transform:uppercase;color:#666;padding:0 5mm 2mm 0;font-weight:600}
   .p-key td{padding:1.1mm 5mm 1.1mm 0;vertical-align:middle;white-space:nowrap}
   .p-key td.n{font-weight:700;text-align:right;padding-right:3mm}
   .p-key .sw{width:6.5mm;height:6.5mm;display:block}
-  .p-note{margin-top:7mm;font-size:9.5pt;color:#444;max-width:150mm;line-height:1.45}
+  .p-key td.c{color:#555}
+  .p-note{margin-top:7mm;font-size:9.5pt;color:#555}
 }
 </style>
 </head>
@@ -101,55 +105,49 @@ body.dragging .drop{display:flex}
   <aside class="tray">
     <header class="brand">
       <svg viewBox="0 0 44 44" aria-hidden="true"><circle cx="22" cy="22" r="21" fill="#d4336b"/><path id="brandCoil" fill="none" stroke="#fff" stroke-width="2.2" stroke-linecap="round"/></svg>
-      <div>
-        <h1>Quill by Number</h1>
-        <p>Turn a photo into a numbered pattern for paper quilling.</p>
-      </div>
+      <h1>Quill by Number</h1>
     </header>
 
     <div class="stack">
-      <button id="pick" class="btn btn-photo" type="button">Choose a photo</button>
+      <button id="pick" class="btn btn-photo" type="button" title="Or drop a photo anywhere on the page">Choose a photo</button>
       <input id="file" type="file" accept="image/*" hidden>
-      <p class="hint">Or drop one anywhere on this page. It stays on this computer.</p>
       <p id="error" class="error" role="alert" hidden></p>
     </div>
 
     <hr>
 
     <div class="field">
-      <div class="field-top"><label for="colors">Paper colors, at most</label><output id="colorsOut" for="colors">8</output></div>
-      <input id="colors" type="range" min="3" max="14" step="1" value="8">
+      <div class="field-top"><label for="colors">Colors</label><output id="colorsOut" for="colors">8</output></div>
+      <input id="colors" type="range" min="3" max="14" step="1" value="8" title="The most paper colors to use">
     </div>
 
     <div class="field">
       <div class="field-top"><label for="coil">Coil size</label><output id="coilOut" for="coil">8 mm</output></div>
-      <input id="coil" type="range" min="4" max="16" step="1" value="8">
-      <p class="hint">Every numbered area is big enough to hold a coil this wide.</p>
+      <input id="coil" type="range" min="4" max="16" step="1" value="8" title="Every numbered area fits a coil this wide">
     </div>
 
     <div class="field">
-      <label for="size">Finished size</label>
+      <label for="size">Size</label>
       <select id="size">
-        <option value="small">4 × 6 in (10 × 15 cm)</option>
-        <option value="medium" selected>5 × 7 in (13 × 18 cm)</option>
+        <option value="small">4 × 6 in</option>
+        <option value="medium" selected>5 × 7 in</option>
         <option value="page">Full page</option>
       </select>
     </div>
 
     <fieldset class="field">
       <legend>Lines</legend>
-      <label class="opt"><input type="radio" name="lines" id="linesFaint" value="faint" checked> Faint, to glue coils on top</label>
-      <label class="opt"><input type="radio" name="lines" id="linesDark" value="dark"> Dark, to follow as a pattern</label>
+      <div class="seg">
+        <label title="To glue coils on top"><input type="radio" name="lines" id="linesFaint" value="faint" checked><span><i class="ln faint"></i>Faint</span></label>
+        <label title="To follow as a pattern"><input type="radio" name="lines" id="linesDark" value="dark"><span><i class="ln dark"></i>Dark</span></label>
+      </div>
     </fieldset>
 
-    <label class="opt"><input type="checkbox" id="numbers" checked> Show numbers</label>
+    <label class="opt"><input type="checkbox" id="numbers" checked> Numbers</label>
 
     <hr>
 
-    <div class="stack">
-      <button id="print" class="btn btn-print" type="button">Print pattern and color key</button>
-      <p class="hint">Prints two pages: the pattern at its real size, then the color key. Keep the scale at 100% in the print window.</p>
-    </div>
+    <button id="print" class="btn btn-print" type="button" title="Two pages: the pattern at real size, then the color key">Print</button>
   </aside>
 
   <main class="stage">
@@ -160,13 +158,12 @@ body.dragging .drop{display:flex}
     </div>
     <div id="sheet" class="sheet"></div>
     <p id="status" class="status" aria-live="polite"></p>
-    <section class="key" aria-labelledby="keyTitle">
-      <h2 id="keyTitle">Color key</h2>
+    <section class="key" aria-label="Color key">
       <ol id="key"></ol>
     </section>
   </main>
 </div>
-<div class="drop">Drop the photo to use it</div>
+<div class="drop">Drop photo</div>
 <div id="printRoot"></div>
 
 <script>
@@ -686,7 +683,7 @@ function buildTemplate(rgba, W, H, opt) {
 
   const palette = order.map(k => {
     const L = cen[k * 3], a = cen[k * 3 + 1] / CHROMA, b = cen[k * 3 + 2] / CHROMA;
-    return { hex: labToHex(L, a, b), L, name: nearestName(L, a, b), areas: 0, coils: 0 };
+    return { hex: labToHex(L, a, b), L, name: nearestName(L, a, b), coils: 0 };
   });
   const byName = new Map();
   palette.forEach(p => { if (!byName.has(p.name)) byName.set(p.name, []); byName.get(p.name).push(p); });
@@ -700,7 +697,6 @@ function buildTemplate(rgba, W, H, opt) {
   for (let i = 0; i < comp.n; i++) {
     const c = remap[comp.color[i]];
     regionColor[i] = c;
-    palette[c].areas++;
     palette[c].coils += Math.max(1, Math.round(comp.area[i] / (ppm * ppm) / coilArea));
     regions.push({
       color: c, x: (pos[i] % W) + 0.5, y: ((pos[i] / W) | 0) + 0.5,
@@ -830,10 +826,9 @@ function render() {
     els.sheet.innerHTML = svgFor(res, { fills: false, lines: o.lines, numbers: o.numbers });
   }
   const coils = res.palette.reduce((a, p) => a + p.coils, 0);
-  els.status.textContent =
-    `${state.sample ? 'Sample picture · ' : ''}${inches(res.wmm)} × ${inches(res.hmm)} in · ${res.palette.length} colors · ${res.regions.length} areas · about ${coils} coils at ${res.coilMm} mm`;
+  els.status.textContent = `${state.sample ? 'Sample · ' : ''}${inches(res.wmm)} × ${inches(res.hmm)} in · ~${coils} coils`;
   els.key.innerHTML = res.palette.map((p, i) =>
-    `<li>${swatch(p)}<b>${i + 1}</b><span class="nm" title="${p.name}">${p.name}</span><span class="ct">about ${p.coils} coil${p.coils === 1 ? '' : 's'}</span></li>`).join('');
+    `<li title="${p.name}, about ${p.coils} coils">${swatch(p)}<b>${i + 1}</b><span class="nm">${p.name}</span><span class="ct">~${p.coils}</span></li>`).join('');
 }
 
 function buildPrint() {
@@ -842,19 +837,17 @@ function buildPrint() {
   const o = options();
   els.pageStyle.textContent = `@page{size:${res.land ? 'landscape' : 'portrait'};margin:${MARGIN_MM}mm}`;
   const wmm = ((res.W + 2 * PAD) / res.ppm).toFixed(2), hmm = ((res.H + 2 * PAD) / res.ppm).toFixed(2);
-  const size = `${inches(res.wmm)} × ${inches(res.hmm)} in (${Math.round(res.wmm)} × ${Math.round(res.hmm)} mm)`;
+  const size = `${inches(res.wmm)} × ${inches(res.hmm)} in`;
   const coils = res.palette.reduce((a, p) => a + p.coils, 0);
   const rows = res.palette.map((p, i) =>
-    `<tr><td class="n">${i + 1}</td><td>${swatch(p)}</td><td>${p.name}</td><td>${p.areas}</td><td>about ${p.coils}</td></tr>`).join('');
+    `<tr><td class="n">${i + 1}</td><td>${swatch(p)}</td><td>${p.name}</td><td class="c">~${p.coils}</td></tr>`).join('');
   els.printRoot.innerHTML =
     `<section class="p-page"><div class="p-pic" style="width:${wmm}mm;height:${hmm}mm">${svgFor(res, { fills: false, lines: o.lines, numbers: o.numbers })}</div>` +
-    `<p class="p-foot">Quill by Number · ${size} · printed at 100% scale</p></section>` +
-    `<section class="p-page"><h1>Color key</h1><div class="p-key">` +
+    `<p class="p-foot">${size}</p></section>` +
+    `<section class="p-page"><div class="p-key">` +
     `<div class="p-thumb" style="width:${Math.min(85, res.wmm * 0.6).toFixed(1)}mm">${svgFor(res, { fills: true, lines: 'soft', numbers: false })}</div>` +
-    `<table><thead><tr><th>No.</th><th></th><th>Paper color</th><th>Areas</th><th>Coils</th></tr></thead><tbody>${rows}</tbody></table></div>` +
-    `<p class="p-note">Finished size ${size}. Coil counts are a rough guide for ${res.coilMm} mm coils, about ${coils} in all. ` +
-    `Color names are the closest common paper color, so match the printed swatch when choosing strips.` +
-    `${res.palette.some(p => p.name.includes(', shade ')) ? ' Where a color has shades, shade 1 is the lightest.' : ''}</p></section>`;
+    `<table><tbody>${rows}</tbody></table></div>` +
+    `<p class="p-note">${size} · ${res.coilMm} mm coils · ~${coils} coils</p></section>`;
 }
 
 /* ================= loading photos ================= */
