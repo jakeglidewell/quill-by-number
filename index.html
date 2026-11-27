@@ -1,0 +1,955 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Quill by Number</title>
+<style id="pageStyle">@page{size:letter portrait;margin:8mm}</style>
+<style>
+/* Layout: a green cutting mat with one sheet of paper on it; the tool tray runs down the left. */
+:root{
+  --mat:#2c6658; --mat-deep:#235347; --mat-line:rgba(255,255,255,.09);
+  --tray:#f5f6f1; --ink:#1b2925; --muted:#5a6964; --rule:#d7ddd5; --paper:#ffffff;
+  --accent:#d4336b; --focus:#f2b705;
+  --font:"Avenir Next","Segoe UI",system-ui,-apple-system,sans-serif;
+}
+*{box-sizing:border-box}
+html,body{height:100%}
+body{margin:0;font:15px/1.45 var(--font);color:var(--ink);background:var(--mat)}
+h1,h2,p{margin:0}
+[hidden]{display:none!important}
+
+.app{display:grid;grid-template-columns:330px minmax(0,1fr);height:100%}
+.tray{background:var(--tray);padding:24px 22px 28px;display:flex;flex-direction:column;gap:18px;overflow:auto}
+.brand{display:flex;gap:12px;align-items:center}
+.brand svg{width:44px;height:44px;flex:none}
+.brand h1{font-size:22px;line-height:1.1;letter-spacing:-.01em}
+.brand p{color:var(--muted);font-size:13.5px;margin-top:3px}
+
+.btn{font:inherit;font-weight:600;border:0;border-radius:10px;padding:12px 16px;cursor:pointer;width:100%}
+.btn-photo{background:var(--accent);color:#fff}
+.btn-print{background:var(--ink);color:#fff}
+.btn:focus-visible,input:focus-visible,select:focus-visible,.tabs button:focus-visible{outline:3px solid var(--focus);outline-offset:2px}
+.stack{display:flex;flex-direction:column;gap:6px}
+.hint{color:var(--muted);font-size:12.5px}
+.error{color:#a3212b;font-size:13.5px;font-weight:600}
+.field{display:flex;flex-direction:column;gap:6px;border:0;padding:0;margin:0;min-width:0}
+.field-top{display:flex;justify-content:space-between;align-items:baseline;gap:8px}
+label,legend{font-weight:600;font-size:14px;padding:0}
+output{font-variant-numeric:tabular-nums;color:var(--muted);font-size:13.5px}
+input[type=range]{width:100%;accent-color:var(--mat);margin:0}
+select{font:inherit;padding:8px 10px;border:1px solid var(--rule);border-radius:8px;background:#fff;color:var(--ink);width:100%}
+.opt{display:flex;gap:8px;align-items:center;font-weight:400;font-size:14px}
+.opt input{accent-color:var(--mat);margin:0}
+hr{border:0;border-top:1px solid var(--rule);margin:0;width:100%}
+
+.stage{background-color:var(--mat);
+  background-image:linear-gradient(var(--mat-line) 1px,transparent 1px),linear-gradient(90deg,var(--mat-line) 1px,transparent 1px);
+  background-size:24px 24px;padding:18px max(16px,3vw) 28px;display:flex;flex-direction:column;align-items:center;gap:14px;min-width:0;overflow:auto}
+.tabs{display:inline-flex;background:var(--mat-deep);border-radius:999px;padding:4px;gap:2px;flex:none}
+.tabs button{font:inherit;font-weight:600;font-size:14px;border:0;background:transparent;color:rgba(255,255,255,.8);padding:7px 16px;border-radius:999px;cursor:pointer}
+.tabs button[aria-pressed=true]{background:var(--paper);color:var(--ink)}
+.sheet{background:var(--paper);box-shadow:0 1px 0 rgba(0,0,0,.25),0 14px 34px rgba(0,0,0,.28);flex:none;
+  width:100%;max-width:min(100%,calc((100vh - 150px) * var(--ar,.714)))}
+.sheet svg,.sheet canvas{display:block;width:100%;height:auto}
+.status{color:rgba(255,255,255,.9);font-size:13.5px;font-variant-numeric:tabular-nums;text-align:center}
+.key{background:var(--tray);border-radius:12px;padding:14px 16px;width:100%;max-width:760px;flex:none}
+.key h2{font-size:12.5px;letter-spacing:.08em;text-transform:uppercase;color:var(--muted);margin-bottom:8px}
+.key ol{list-style:none;margin:0;padding:0;display:grid;grid-template-columns:repeat(auto-fill,minmax(215px,1fr));gap:6px 20px}
+.key li{display:flex;align-items:center;gap:8px;min-width:0}
+.sw{width:26px;height:26px;flex:none}
+.key b{font-variant-numeric:tabular-nums;min-width:1.3em;text-align:right}
+.key .nm{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.key .ct{color:var(--muted);font-size:12.5px;white-space:nowrap}
+
+.drop{position:fixed;inset:0;display:none;align-items:center;justify-content:center;background:rgba(27,41,37,.82);color:#fff;font-size:22px;font-weight:600;z-index:5;pointer-events:none}
+body.dragging .drop{display:flex}
+
+#printRoot{display:none}
+
+@media (max-width:860px){
+  html,body{height:auto}
+  .app{grid-template-columns:minmax(0,1fr);height:auto}
+  .tray,.stage{overflow:visible}
+  .sheet{max-width:100%}
+}
+
+@media print{
+  html,body{height:auto;background:#fff}
+  .app,.drop{display:none!important}
+  #printRoot{display:block;color:#000;font-family:Helvetica,Arial,sans-serif}
+  .p-page{break-after:page;page-break-after:always}
+  .p-page:last-child{break-after:auto;page-break-after:auto}
+  .p-pic{margin:0 auto}
+  .p-pic svg{display:block;width:100%;height:100%}
+  .p-foot{margin:2mm 0 0;text-align:center;font-size:7.5pt;color:#9a9a9a}
+  .p-page h1{font-size:17pt;margin:0 0 5mm}
+  .p-key{display:flex;gap:9mm;align-items:flex-start}
+  .p-thumb{flex:none}
+  .p-thumb svg{display:block;width:100%;height:auto}
+  .p-key table{border-collapse:collapse;font-size:10.5pt}
+  .p-key th{text-align:left;font-size:8pt;letter-spacing:.06em;text-transform:uppercase;color:#666;padding:0 5mm 2mm 0;font-weight:600}
+  .p-key td{padding:1.1mm 5mm 1.1mm 0;vertical-align:middle;white-space:nowrap}
+  .p-key td.n{font-weight:700;text-align:right;padding-right:3mm}
+  .p-key .sw{width:6.5mm;height:6.5mm;display:block}
+  .p-note{margin-top:7mm;font-size:9.5pt;color:#444;max-width:150mm;line-height:1.45}
+}
+</style>
+</head>
+<body>
+<div class="app">
+  <aside class="tray">
+    <header class="brand">
+      <svg viewBox="0 0 44 44" aria-hidden="true"><circle cx="22" cy="22" r="21" fill="#d4336b"/><path id="brandCoil" fill="none" stroke="#fff" stroke-width="2.2" stroke-linecap="round"/></svg>
+      <div>
+        <h1>Quill by Number</h1>
+        <p>Turn a photo into a numbered pattern for paper quilling.</p>
+      </div>
+    </header>
+
+    <div class="stack">
+      <button id="pick" class="btn btn-photo" type="button">Choose a photo</button>
+      <input id="file" type="file" accept="image/*" hidden>
+      <p class="hint">Or drop one anywhere on this page. It stays on this computer.</p>
+      <p id="error" class="error" role="alert" hidden></p>
+    </div>
+
+    <hr>
+
+    <div class="field">
+      <div class="field-top"><label for="colors">Paper colors, at most</label><output id="colorsOut" for="colors">8</output></div>
+      <input id="colors" type="range" min="3" max="14" step="1" value="8">
+    </div>
+
+    <div class="field">
+      <div class="field-top"><label for="coil">Coil size</label><output id="coilOut" for="coil">8 mm</output></div>
+      <input id="coil" type="range" min="4" max="16" step="1" value="8">
+      <p class="hint">Every numbered area is big enough to hold a coil this wide.</p>
+    </div>
+
+    <div class="field">
+      <label for="size">Finished size</label>
+      <select id="size">
+        <option value="small">4 × 6 in (10 × 15 cm)</option>
+        <option value="medium" selected>5 × 7 in (13 × 18 cm)</option>
+        <option value="page">Full page</option>
+      </select>
+    </div>
+
+    <div class="field">
+      <label for="paper">Printer paper</label>
+      <select id="paper">
+        <option value="letter" selected>US Letter</option>
+        <option value="a4">A4</option>
+      </select>
+    </div>
+
+    <fieldset class="field">
+      <legend>Lines</legend>
+      <label class="opt"><input type="radio" name="lines" id="linesFaint" value="faint" checked> Faint, to glue coils on top</label>
+      <label class="opt"><input type="radio" name="lines" id="linesDark" value="dark"> Dark, to follow as a pattern</label>
+    </fieldset>
+
+    <label class="opt"><input type="checkbox" id="numbers" checked> Show numbers</label>
+
+    <hr>
+
+    <div class="stack">
+      <button id="print" class="btn btn-print" type="button">Print pattern and color key</button>
+      <p class="hint">Prints two pages: the pattern at its real size, then the color key. Keep the scale at 100% in the print window.</p>
+    </div>
+  </aside>
+
+  <main class="stage">
+    <div class="tabs" role="group" aria-label="View">
+      <button type="button" id="viewTemplate" data-view="template" aria-pressed="true">Pattern</button>
+      <button type="button" id="viewColor" data-view="color" aria-pressed="false">Colored</button>
+      <button type="button" id="viewPhoto" data-view="photo" aria-pressed="false">Photo</button>
+    </div>
+    <div id="sheet" class="sheet"></div>
+    <p id="status" class="status" aria-live="polite"></p>
+    <section class="key" aria-labelledby="keyTitle">
+      <h2 id="keyTitle">Color key</h2>
+      <ol id="key"></ol>
+    </section>
+  </main>
+</div>
+<div class="drop">Drop the photo to use it</div>
+<div id="printRoot"></div>
+
+<script>
+(() => {
+'use strict';
+
+/* ================= settings ================= */
+const PX_PER_MM = 2.5;        // working resolution of the pattern
+const MARGIN_MM = 8;          // printer margin
+const FOOT_MM = 8;            // room for the caption under the printed pattern
+const CHROMA = 1.6;           // how much hue counts against lightness when grouping colors
+const MIN_GAP = 0.075;        // two colors closer than this would be the same paper, so they become one
+                              // (asking for more than 8 colors tightens it, so finer shades are allowed)
+const PAPERS = { letter: { w: 215.9, h: 279.4, css: 'letter' }, a4: { w: 210, h: 297, css: 'A4' } };
+const SIZES = { small: [152.4, 101.6], medium: [177.8, 127] };   // long side, short side in mm
+const PAD = 1.5;              // viewBox padding so the outer frame line isn't clipped
+
+const PAPER_NAMES = [
+  ['White', '#ffffff'], ['Ivory', '#f6f0dc'], ['Cream', '#f3e5b8'], ['Pale Yellow', '#f7ec9a'], ['Yellow', '#f6d32d'],
+  ['Gold', '#e0a526'], ['Mustard', '#c9a227'], ['Orange', '#f08a24'], ['Peach', '#f7c59f'], ['Coral', '#f0715c'],
+  ['Red', '#d62828'], ['Crimson', '#a4161a'], ['Burgundy', '#6a1024'], ['Rust', '#a8502a'], ['Pale Pink', '#f8cdd8'],
+  ['Pink', '#f08fb0'], ['Hot Pink', '#e0408a'], ['Dusty Rose', '#c48a94'], ['Lilac', '#c9b3e6'], ['Purple', '#7b4bb0'],
+  ['Plum', '#582a5c'], ['Navy', '#1f2d5c'], ['Royal Blue', '#2952c8'], ['Blue', '#3d85d8'], ['Slate Blue', '#5b6f8f'],
+  ['Sky Blue', '#8cc4ee'], ['Pale Blue', '#cfe4f5'], ['Teal', '#1f8a8a'], ['Turquoise', '#3cc4c0'], ['Seafoam', '#8fd0b8'],
+  ['Mint', '#bfe8d2'], ['Lime', '#a6d13c'], ['Green', '#3f9d48'], ['Forest Green', '#1f5c36'], ['Olive', '#7a7a2e'],
+  ['Sage', '#a9b99a'], ['Khaki', '#bdb076'], ['Beige', '#dcc9a6'], ['Tan', '#d2b48c'], ['Sand', '#c9ad86'],
+  ['Light Brown', '#a98863'], ['Caramel', '#b07a3c'], ['Brown', '#7a4a26'], ['Chocolate', '#4a2c1a'], ['Taupe', '#8c7b6b'],
+  ['Light Gray', '#d4d4d4'], ['Gray', '#8f8f8f'], ['Dark Gray', '#5e5e5e'], ['Charcoal', '#3c3c3c'], ['Black', '#111111'],
+  ['Moss', '#6f7f55'], ['Fern', '#5f8f5a'], ['Dark Olive', '#4b5234'], ['Dark Teal', '#17555a'], ['Aqua', '#9adfe0'],
+  ['Steel Blue', '#4f7ca8'], ['Denim', '#3b5a80'], ['Lavender', '#b497d6'], ['Mauve', '#9d7fa8'], ['Eggplant', '#44355b'],
+  ['Mocha', '#6b5847'], ['Blush', '#f2d5cf'], ['Terracotta', '#c06a4a'], ['Brick', '#8f3b2e'], ['Maroon', '#5e1f1f']
+];
+
+/* ================= color math (OKLab) ================= */
+const LIN = new Float32Array(256);
+for (let i = 0; i < 256; i++) { const c = i / 255; LIN[i] = c <= 0.04045 ? c / 12.92 : Math.pow((c + 0.055) / 1.055, 2.4); }
+
+function rgbToLab(r, g, b) {
+  const lr = LIN[r], lg = LIN[g], lb = LIN[b];
+  const l = Math.cbrt(0.4122214708 * lr + 0.5363325363 * lg + 0.0514459929 * lb);
+  const m = Math.cbrt(0.2119034982 * lr + 0.6806995451 * lg + 0.1073969566 * lb);
+  const s = Math.cbrt(0.0883024619 * lr + 0.2817188376 * lg + 0.6299787005 * lb);
+  return [toe(0.2104542553 * l + 0.7936177850 * m - 0.0040720468 * s),
+          1.9779984951 * l - 2.4285922050 * m + 0.4505937099 * s,
+          0.0259040371 * l + 0.7827717662 * m - 0.8086757660 * s];
+}
+/* Plain OKLab stretches near-black: two blacks no eye could separate land far apart.
+   This standard correction squeezes the dark end so "how different" matches what you see. */
+const K1 = 0.206, K2 = 0.03, K3 = (1 + K1) / (1 + K2);
+function toe(L) { const t = K3 * L - K1; return 0.5 * (t + Math.sqrt(t * t + 4 * K2 * K3 * L)); }
+function toeInv(Lr) { return Lr * (Lr + K1) / (K3 * (Lr + K2)); }
+function labToHex(Lr, a, b) {
+  const L = toeInv(Lr);
+  const l = (L + 0.3963377774 * a + 0.2158037573 * b) ** 3;
+  const m = (L - 0.1055613458 * a - 0.0638541728 * b) ** 3;
+  const s = (L - 0.0894841775 * a - 1.2914855480 * b) ** 3;
+  const f = v => {
+    v = v <= 0.0031308 ? 12.92 * v : 1.055 * Math.pow(v, 1 / 2.4) - 0.055;
+    return Math.max(0, Math.min(255, Math.round(v * 255))).toString(16).padStart(2, '0');
+  };
+  return '#' + f(4.0767416621 * l - 3.3077115913 * m + 0.2309699292 * s)
+             + f(-1.2684380046 * l + 2.6097574011 * m - 0.3413193965 * s)
+             + f(-0.0041960863 * l - 0.7034186147 * m + 1.7076147010 * s);
+}
+const hexToLab = h => rgbToLab(parseInt(h.slice(1, 3), 16), parseInt(h.slice(3, 5), 16), parseInt(h.slice(5, 7), 16));
+const NAMED = PAPER_NAMES.map(([name, hex]) => ({ name, lab: hexToLab(hex) }));
+
+function nearestName(L, a, b) {
+  let best = NAMED[0], bd = Infinity;
+  for (const n of NAMED) {
+    const d = (n.lab[0] - L) ** 2 + 6 * ((n.lab[1] - a) ** 2 + (n.lab[2] - b) ** 2);   // a warm tan is not "gray"
+    if (d < bd) { bd = d; best = n; }
+  }
+  return best.name;
+}
+
+function mulberry32(a) {
+  return () => {
+    a |= 0; a = a + 0x6D2B79F5 | 0;
+    let t = Math.imul(a ^ a >>> 15, 1 | a);
+    t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t;
+    return ((t ^ t >>> 14) >>> 0) / 4294967296;
+  };
+}
+
+/* ================= image helpers ================= */
+function boxH(src, dst, W, H, r) {
+  const inv = 1 / (2 * r + 1);
+  for (let y = 0; y < H; y++) {
+    const o = y * W; let acc = 0;
+    for (let i = -r; i <= r; i++) acc += src[o + Math.min(W - 1, Math.max(0, i))];
+    for (let x = 0; x < W; x++) {
+      dst[o + x] = acc * inv;
+      acc += src[o + Math.min(W - 1, x + r + 1)] - src[o + Math.max(0, x - r)];
+    }
+  }
+}
+function boxV(src, dst, W, H, r) {
+  const inv = 1 / (2 * r + 1);
+  for (let x = 0; x < W; x++) {
+    let acc = 0;
+    for (let i = -r; i <= r; i++) acc += src[Math.min(H - 1, Math.max(0, i)) * W + x];
+    for (let y = 0; y < H; y++) {
+      dst[y * W + x] = acc * inv;
+      acc += src[Math.min(H - 1, y + r + 1) * W + x] - src[Math.max(0, y - r) * W + x];
+    }
+  }
+}
+
+/* Pick up to `want` paper colors that cover the photo and can be told apart.
+   Seeds go to colors that are both common in the photo and far from the colors already
+   chosen, then k-means settles them. Nothing here is random, so the same photo and
+   settings always give the same pattern. */
+function kmeans(P, N, want, rand) {
+  const n = Math.min(N, 24000);
+  const sa = new Float32Array(n), sb = new Float32Array(n), sc = new Float32Array(n);
+  for (let j = 0; j < n; j++) { const i = Math.floor(rand() * N); sa[j] = P[0][i]; sb[j] = P[1][i]; sc[j] = P[2][i]; }
+
+  // Sort the sample into small color cells; a cell's count says how much of the photo is that color.
+  const CELL = 0.05, cells = new Map();
+  for (let j = 0; j < n; j++) {
+    const key = Math.floor(sa[j] / CELL) + 64 * (Math.floor(sb[j] / CELL) + 32) + 4096 * (Math.floor(sc[j] / CELL) + 32);
+    let c = cells.get(key);
+    if (!c) cells.set(key, c = [0, 0, 0, 0]);
+    c[0] += sa[j]; c[1] += sb[j]; c[2] += sc[j]; c[3]++;
+  }
+  const cell = [...cells.values()].map(c => [c[0] / c[3], c[1] / c[3], c[2] / c[3], c[3]]);
+
+  const cen = new Float32Array(want * 3), sums = new Float64Array(want * 3), cnt = new Uint32Array(want);
+  const minGap = Math.min(MIN_GAP, MIN_GAP * 8 / want);
+  let K = 0;
+
+  const addSeed = () => {
+    let best = null, bestScore = 0;
+    for (const c of cell) {
+      let d = Infinity;
+      for (let k = 0; k < K; k++) {
+        const x = c[0] - cen[k * 3], y = c[1] - cen[k * 3 + 1], z = c[2] - cen[k * 3 + 2];
+        d = Math.min(d, x * x + y * y + z * z);
+      }
+      if (K && d < minGap * minGap) continue;       // too close to a color we already have
+      const score = K ? c[3] * d : c[3];
+      if (score > bestScore) { bestScore = score; best = c; }
+    }
+    if (!best) return false;
+    cen[K * 3] = best[0]; cen[K * 3 + 1] = best[1]; cen[K * 3 + 2] = best[2]; K++;
+    return true;
+  };
+
+  const settle = () => {
+    for (let it = 0; it < 16; it++) {
+      sums.fill(0); cnt.fill(0);
+      for (let j = 0; j < n; j++) {
+        let best = 0, bd = Infinity;
+        for (let k = 0; k < K; k++) {
+          const x = sa[j] - cen[k * 3], y = sb[j] - cen[k * 3 + 1], z = sc[j] - cen[k * 3 + 2], d = x * x + y * y + z * z;
+          if (d < bd) { bd = d; best = k; }
+        }
+        sums[best * 3] += sa[j]; sums[best * 3 + 1] += sb[j]; sums[best * 3 + 2] += sc[j]; cnt[best]++;
+      }
+      let move = 0;
+      for (let k = 0; k < K; k++) if (cnt[k]) for (let c = 0; c < 3; c++) {
+        const v = sums[k * 3 + c] / cnt[k];
+        move += Math.abs(v - cen[k * 3 + c]); cen[k * 3 + c] = v;
+      }
+      if (move < 1e-4) break;
+    }
+  };
+
+  // A photo of a black dog would otherwise ask for four blacks. Fold the closest pair
+  // together until every color left is one you could actually tell apart as paper.
+  const mergeClose = () => {
+    while (K > 2) {
+      let bi = -1, bj = -1, bd = minGap * minGap;
+      for (let i = 0; i < K; i++) for (let j = i + 1; j < K; j++) {
+        const x = cen[i * 3] - cen[j * 3], y = cen[i * 3 + 1] - cen[j * 3 + 1], z = cen[i * 3 + 2] - cen[j * 3 + 2], d = x * x + y * y + z * z;
+        if (d < bd) { bd = d; bi = i; bj = j; }
+      }
+      if (bi < 0) break;
+      const wi = cnt[bi] || 1, wj = cnt[bj] || 1;
+      for (let c = 0; c < 3; c++) cen[bi * 3 + c] = (cen[bi * 3 + c] * wi + cen[bj * 3 + c] * wj) / (wi + wj);
+      K--;
+      for (let c = 0; c < 3; c++) cen[bj * 3 + c] = cen[K * 3 + c];
+      settle();
+    }
+  };
+
+  while (K < want && addSeed()) { /* keep seeding */ }
+  settle(); mergeClose();
+  // Folding frees up slots; spend each one on the next most distinct color, if there is one.
+  for (let tries = 0; tries < want && K < want; tries++) {
+    const before = K;
+    if (!addSeed()) break;
+    settle(); mergeClose();
+    if (K <= before) break;
+  }
+  return cen.slice(0, K * 3);
+}
+
+/* Round off ragged edges: each pixel takes the color that dominates its neighborhood. */
+function smoothLabels(cls, W, H, K, r) {
+  const N = W * H, best = new Float32Array(N).fill(-1), out = new Uint8Array(N);
+  const m = new Float32Array(N), t = new Float32Array(N);
+  for (let k = 0; k < K; k++) {
+    let any = false;
+    for (let i = 0; i < N; i++) { const v = cls[i] === k ? 1 : 0; m[i] = v; if (v) any = true; }
+    if (!any) continue;
+    boxH(m, t, W, H, r); boxV(t, m, W, H, r); boxH(m, t, W, H, r); boxV(t, m, W, H, r);
+    for (let i = 0; i < N; i++) if (m[i] > best[i]) { best[i] = m[i]; out[i] = k; }
+  }
+  cls.set(out);
+}
+
+/* Split the color map into connected areas. */
+function components(cls, W, H, lab) {
+  const N = W * H, stack = new Int32Array(N), color = [], area = [];
+  lab.fill(-1);
+  let n = 0;
+  for (let s = 0; s < N; s++) {
+    if (lab[s] !== -1) continue;
+    const c = cls[s]; let sp = 0, a = 0;
+    stack[sp++] = s; lab[s] = n;
+    while (sp) {
+      const p = stack[--sp], x = p % W; a++;
+      if (x > 0 && lab[p - 1] === -1 && cls[p - 1] === c) { lab[p - 1] = n; stack[sp++] = p - 1; }
+      if (x < W - 1 && lab[p + 1] === -1 && cls[p + 1] === c) { lab[p + 1] = n; stack[sp++] = p + 1; }
+      if (p >= W && lab[p - W] === -1 && cls[p - W] === c) { lab[p - W] = n; stack[sp++] = p - W; }
+      if (p < N - W && lab[p + W] === -1 && cls[p + W] === c) { lab[p + W] = n; stack[sp++] = p + W; }
+    }
+    color.push(c); area.push(a); n++;
+  }
+  return { n, color, area };
+}
+
+/* For every pixel: how far it is from the edge of its own area. The biggest value in an
+   area is the radius of the largest coil that fits inside it. */
+function distToBoundary(lab, W, H, d) {
+  const S2 = Math.SQRT2, BIG = 1e9;
+  for (let y = 0, p = 0; y < H; y++) for (let x = 0; x < W; x++, p++) {
+    const l = lab[p];
+    d[p] = (x === 0 || y === 0 || x === W - 1 || y === H - 1 ||
+            lab[p - 1] !== l || lab[p + 1] !== l || lab[p - W] !== l || lab[p + W] !== l) ? 0.5 : BIG;
+  }
+  for (let y = 1, p = W; y < H; y++) for (let x = 0; x < W; x++, p++) {
+    let v = d[p];
+    if (v <= 0.5) continue;
+    if (x > 0) { v = Math.min(v, d[p - 1] + 1, d[p - W - 1] + S2); }
+    v = Math.min(v, d[p - W] + 1);
+    if (x < W - 1) v = Math.min(v, d[p - W + 1] + S2);
+    d[p] = v;
+  }
+  for (let y = H - 2; y >= 0; y--) for (let x = W - 1; x >= 0; x--) {
+    const p = y * W + x; let v = d[p];
+    if (v <= 0.5) continue;
+    if (x < W - 1) { v = Math.min(v, d[p + 1] + 1, d[p + W + 1] + S2); }
+    v = Math.min(v, d[p + W] + 1);
+    if (x > 0) v = Math.min(v, d[p + W - 1] + S2);
+    d[p] = v;
+  }
+}
+
+/* An area too small to hold a coil gets absorbed by one of its neighbors. Which one?
+   `neighbors` is a list of { id, border, colorGap, area }:
+     border   = how many pixels of edge the two areas share
+     colorGap = how different the two paper colors are (0 = same, about 1 = black vs white)
+   This version favors a long shared edge, discounted by how different the color is.
+   Favor border more and shapes come out simpler; favor colorGap more and colors stay truer. */
+function chooseMergeTarget(region, neighbors) {
+  let best = neighbors[0], bestScore = -1;
+  for (const n of neighbors) {
+    const score = n.border / (0.05 + n.colorGap);
+    if (score > bestScore) { bestScore = score; best = n; }
+  }
+  return best.id;
+}
+
+/* ================= outline tracing ================= */
+function simplify(xs, ys, closed, tol) {
+  const n0 = xs.length, len = closed ? n0 + 1 : n0;
+  const X = i => xs[i === n0 ? 0 : i], Y = i => ys[i === n0 ? 0 : i];
+  const keep = new Uint8Array(len); keep[0] = keep[len - 1] = 1;
+  const stack = [0, len - 1], t2 = tol * tol;
+  while (stack.length) {
+    const b = stack.pop(), a = stack.pop();
+    if (b - a < 2) continue;
+    const ax = X(a), ay = Y(a), dx = X(b) - ax, dy = Y(b) - ay, den = dx * dx + dy * dy;
+    let worst = -1, wi = -1;
+    for (let i = a + 1; i < b; i++) {
+      const px = X(i) - ax, py = Y(i) - ay; let d;
+      if (den < 1e-12) d = px * px + py * py;
+      else { let t = (px * dx + py * dy) / den; t = t < 0 ? 0 : t > 1 ? 1 : t; const ex = px - t * dx, ey = py - t * dy; d = ex * ex + ey * ey; }
+      if (d > worst) { worst = d; wi = i; }
+    }
+    if (worst > t2) { keep[wi] = 1; stack.push(a, wi, wi, b); }
+  }
+  const out = [];
+  for (let i = 0; i < n0; i++) if (keep[i]) out.push(xs[i], ys[i]);
+  return out;
+}
+
+/* Turn a stair-stepped pixel border into a smooth curve. Open borders keep both ends
+   pinned, because several areas meet there and they must all agree on that point. */
+function smoothChain(vs, closed, iters, VW) {
+  const n = vs.length, vx = v => v % VW, vy = v => (v / VW) | 0;
+  let m, xs, ys;
+  if (closed) {
+    m = n - 1; xs = new Float32Array(m); ys = new Float32Array(m);
+    for (let i = 0; i < m; i++) { xs[i] = (vx(vs[i]) + vx(vs[i + 1])) / 2; ys[i] = (vy(vs[i]) + vy(vs[i + 1])) / 2; }
+    const tx = new Float32Array(m), ty = new Float32Array(m);
+    for (let it = 0; it < iters; it++) {
+      for (let i = 0; i < m; i++) {
+        const p = i === 0 ? m - 1 : i - 1, q = i === m - 1 ? 0 : i + 1;
+        tx[i] = (xs[p] + 2 * xs[i] + xs[q]) / 4; ty[i] = (ys[p] + 2 * ys[i] + ys[q]) / 4;
+      }
+      xs.set(tx); ys.set(ty);
+    }
+  } else {
+    m = n + 1; xs = new Float32Array(m); ys = new Float32Array(m);
+    xs[0] = vx(vs[0]); ys[0] = vy(vs[0]); xs[m - 1] = vx(vs[n - 1]); ys[m - 1] = vy(vs[n - 1]);
+    for (let i = 0; i < n - 1; i++) { xs[i + 1] = (vx(vs[i]) + vx(vs[i + 1])) / 2; ys[i + 1] = (vy(vs[i]) + vy(vs[i + 1])) / 2; }
+    const tx = new Float32Array(xs), ty = new Float32Array(ys);
+    for (let it = 0; it < iters; it++) {
+      for (let i = 1; i < m - 1; i++) { tx[i] = (xs[i - 1] + 2 * xs[i] + xs[i + 1]) / 4; ty[i] = (ys[i - 1] + 2 * ys[i] + ys[i + 1]) / 4; }
+      xs.set(tx); ys.set(ty);
+    }
+  }
+  return simplify(xs, ys, closed, 0.12);
+}
+
+/* Trace every border once. A border runs between two junctions (points where three or
+   more areas meet), so the two areas on either side share the exact same curve. */
+function traceRegions(lab, W, H, iters, regionColor, nColors) {
+  const VW = W + 1, VH = H + 1, EH = W * VH, E = EH + VW * H;
+  const at = (x, y) => (x < 0 || y < 0 || x >= W || y >= H) ? -1 : lab[y * W + x];
+
+  const bnd = new Uint8Array(E), deg = new Uint8Array(VW * VH);
+  for (let y = 0; y <= H; y++) for (let x = 0; x < W; x++)
+    if (at(x, y - 1) !== at(x, y)) { bnd[y * W + x] = 1; deg[y * VW + x]++; deg[y * VW + x + 1]++; }
+  for (let y = 0; y < H; y++) for (let x = 0; x <= W; x++)
+    if (at(x - 1, y) !== at(x, y)) { bnd[EH + y * VW + x] = 1; deg[y * VW + x]++; deg[(y + 1) * VW + x]++; }
+
+  const isJ = new Uint8Array(VW * VH);
+  for (let v = 0; v < isJ.length; v++) if (deg[v] > 2) isJ[v] = 1;
+  isJ[0] = isJ[W] = isJ[H * VW] = isJ[H * VW + W] = 1;   // keep the picture's corners square
+
+  const endA = e => e < EH ? ((e / W) | 0) * VW + (e % W) : e - EH;
+  const endB = e => e < EH ? endA(e) + 1 : e - EH + VW;
+  const around = (v, out) => {
+    const x = v % VW, y = (v / VW) | 0; let n = 0, e;
+    if (x < W) { e = y * W + x; if (bnd[e]) out[n++] = e; }
+    if (x > 0) { e = y * W + x - 1; if (bnd[e]) out[n++] = e; }
+    if (y < H) { e = EH + y * VW + x; if (bnd[e]) out[n++] = e; }
+    if (y > 0) { e = EH + (y - 1) * VW + x; if (bnd[e]) out[n++] = e; }
+    return n;
+  };
+
+  const chainOf = new Int32Array(E).fill(-1), dirOf = new Int8Array(E), chains = [];
+  const tmp = new Int32Array(4), tmpJ = new Int32Array(4);
+  const walk = (v0, e0) => {
+    const id = chains.length, vs = [v0]; let v = v0, e = e0;
+    for (;;) {
+      chainOf[e] = id;
+      const a = endA(e);
+      if (v === a) { dirOf[e] = 1; v = endB(e); } else { dirOf[e] = -1; v = a; }
+      vs.push(v);
+      if (isJ[v] || v === v0) break;
+      around(v, tmp);
+      e = tmp[0] === e ? tmp[1] : tmp[0];
+    }
+    chains.push({ vs, closed: !isJ[v0] });
+  };
+  for (let v = 0; v < isJ.length; v++) if (isJ[v]) {
+    const n = around(v, tmpJ);
+    for (let i = 0; i < n; i++) if (chainOf[tmpJ[i]] < 0) walk(v, tmpJ[i]);
+  }
+  for (let e = 0; e < E; e++) if (bnd[e] && chainOf[e] < 0) walk(endA(e), e);
+
+  const num = v => String(Math.round(v * 100) / 100);
+  const line = [];
+  for (const c of chains) {
+    const pts = smoothChain(c.vs, c.closed, iters, VW), f = [], r = [];
+    for (let i = 0; i < pts.length; i += 2) f.push(num(pts[i]) + ' ' + num(pts[i + 1]));
+    for (let i = f.length - 1; i >= 0; i--) r.push(f[i]);
+    c.F = f.join(' '); c.R = r.join(' ');
+    line.push('M' + c.F + (c.closed ? 'Z' : ''));
+  }
+
+  // Walk around each area (keeping it on the left) to collect its borders into a closed shape to fill.
+  const DX = [1, 0, -1, 0], DY = [0, 1, 0, -1];   // east, south, west, north
+  const left = (x, y, d) => d === 0 ? at(x, y - 1) : d === 1 ? at(x, y) : d === 2 ? at(x - 1, y) : at(x - 1, y - 1);
+  const right = (x, y, d) => d === 0 ? at(x, y) : d === 1 ? at(x - 1, y) : d === 2 ? at(x - 1, y - 1) : at(x, y - 1);
+  const heOf = (x, y, d) => d === 0 ? 2 * (y * W + x) : d === 2 ? 2 * (y * W + x - 1) + 1
+                          : d === 1 ? 2 * (EH + y * VW + x) : 2 * (EH + (y - 1) * VW + x) + 1;
+  const seen = new Uint8Array(2 * E), fills = Array.from({ length: nColors }, () => []);
+  for (let e = 0; e < E; e++) {
+    if (!bnd[e]) continue;
+    for (let rev = 0; rev < 2; rev++) {
+      const he0 = 2 * e + rev;
+      if (seen[he0]) continue;
+      let x, y, d;
+      if (e < EH) { y = (e / W) | 0; x = e % W; if (rev) { x++; d = 2; } else d = 0; }
+      else { const i = e - EH; y = (i / VW) | 0; x = i % VW; if (rev) { y++; d = 3; } else d = 1; }
+      const R = left(x, y, d);
+      if (R < 0) { seen[he0] = 1; continue; }
+      const hes = [], starts = [];
+      let he = he0;
+      do {
+        seen[he] = 1; hes.push(he); starts.push(y * VW + x);
+        x += DX[d]; y += DY[d];
+        const l = (d + 3) & 3;
+        if (left(x, y, l) === R && right(x, y, l) !== R) d = l;
+        else if (!(left(x, y, d) === R && right(x, y, d) !== R)) d = (d + 1) & 3;
+        he = heOf(x, y, d);
+      } while (he !== he0);
+
+      const n = hes.length;
+      let s = -1;
+      for (let i = 0; i < n; i++) if (isJ[starts[i]]) { s = i; break; }
+      let path;
+      if (s < 0) path = 'M' + chains[chainOf[hes[0] >> 1]].F + 'Z';
+      else {
+        const parts = [];
+        for (let k = 0; k < n; k++) {
+          const i = (s + k) % n;
+          if (!isJ[starts[i]]) continue;
+          const h = hes[i], c = chains[chainOf[h >> 1]];
+          parts.push(((h & 1) === 0) === (dirOf[h >> 1] > 0) ? c.F : c.R);
+        }
+        path = 'M' + parts.join(' ') + 'Z';
+      }
+      fills[regionColor[R]].push(path);
+    }
+  }
+  return { lineD: line.join(''), fillD: fills.map(f => f.join('')) };
+}
+
+/* ================= photo -> pattern ================= */
+function buildTemplate(rgba, W, H, opt) {
+  const N = W * H, ppm = opt.ppm, coilPx = opt.coilMm * ppm, rand = mulberry32(20261126);
+
+  const P = [new Float32Array(N), new Float32Array(N), new Float32Array(N)];
+  for (let i = 0, j = 0; i < N; i++, j += 4) {
+    const c = rgbToLab(rgba[j], rgba[j + 1], rgba[j + 2]);
+    P[0][i] = c[0]; P[1][i] = c[1] * CHROMA; P[2][i] = c[2] * CHROMA;
+  }
+  const t1 = new Float32Array(N);
+  for (const p of P) { boxH(p, t1, W, H, 1); boxV(t1, p, W, H, 1); }
+
+  const cen = kmeans(P, N, opt.colors, rand), K = cen.length / 3, cls = new Uint8Array(N);
+  for (let i = 0; i < N; i++) {
+    let best = 0, bd = Infinity;
+    for (let k = 0; k < K; k++) {
+      const x = P[0][i] - cen[k * 3], y = P[1][i] - cen[k * 3 + 1], z = P[2][i] - cen[k * 3 + 2], d = x * x + y * y + z * z;
+      if (d < bd) { bd = d; best = k; }
+    }
+    cls[i] = best;
+  }
+  smoothLabels(cls, W, H, K, Math.max(1, Math.round(coilPx * 0.16)));
+
+  // Merge away every area that can't hold one coil, smallest first, until none are left.
+  const lab = new Int32Array(N), dist = new Float32Array(N);
+  const need = coilPx * 0.5 * 0.85;
+  const gap = (a, b) => Math.hypot(cen[a * 3] - cen[b * 3], cen[a * 3 + 1] - cen[b * 3 + 1], cen[a * 3 + 2] - cen[b * 3 + 2]);
+  let comp, maxD, pos;
+  for (let round = 0; ; round++) {
+    comp = components(cls, W, H, lab);
+    distToBoundary(lab, W, H, dist);
+    const n = comp.n;
+    maxD = new Float32Array(n); pos = new Int32Array(n);
+    for (let p = 0; p < N; p++) { const r = lab[p]; if (dist[p] > maxD[r]) { maxD[r] = dist[p]; pos[r] = p; } }
+    if (n < 2 || round >= 80) break;
+
+    const isSmall = new Uint8Array(n), small = [];
+    for (let i = 0; i < n; i++) if (maxD[i] < need) { isSmall[i] = 1; small.push(i); }
+    if (!small.length) break;
+
+    const borders = new Map();
+    const add = (a, b) => { const k = a * n + b; borders.set(k, (borders.get(k) || 0) + 1); };
+    for (let y = 0, p = 0; y < H; y++) for (let x = 0; x < W; x++, p++) {
+      const a = lab[p];
+      if (x < W - 1) { const b = lab[p + 1]; if (a !== b) { if (isSmall[a]) add(a, b); if (isSmall[b]) add(b, a); } }
+      if (y < H - 1) { const b = lab[p + W]; if (a !== b) { if (isSmall[a]) add(a, b); if (isSmall[b]) add(b, a); } }
+    }
+    const lists = new Map();
+    for (const [k, border] of borders) {
+      const a = Math.floor(k / n), b = k % n;
+      if (!lists.has(a)) lists.set(a, []);
+      lists.get(a).push({ id: b, border, colorGap: gap(comp.color[a], comp.color[b]), area: comp.area[b] });
+    }
+    small.sort((a, b) => comp.area[a] - comp.area[b]);
+    const into = new Int32Array(n).fill(-1), grew = new Uint8Array(n);
+    for (const a of small) {
+      if (grew[a]) continue;               // it just absorbed something; judge it again next round
+      const ns = lists.get(a);
+      if (!ns) continue;
+      let t = chooseMergeTarget({ id: a, area: comp.area[a] }, ns);
+      while (into[t] !== -1) t = into[t];
+      if (t === a) continue;
+      into[a] = t; grew[t] = 1;
+    }
+    for (let p = 0; p < N; p++) {
+      let r = lab[p];
+      if (into[r] === -1) continue;
+      while (into[r] !== -1) r = into[r];
+      cls[p] = comp.color[r];
+    }
+  }
+
+  // Number the colors that survived, lightest paper first.
+  const used = new Float64Array(K);
+  for (let i = 0; i < comp.n; i++) used[comp.color[i]] += comp.area[i];
+  const order = [];
+  for (let k = 0; k < K; k++) if (used[k] > 0) order.push(k);
+  order.sort((a, b) => cen[b * 3] - cen[a * 3]);
+  const remap = new Int32Array(K).fill(-1);
+  order.forEach((k, i) => { remap[k] = i; });
+
+  const palette = order.map(k => {
+    const L = cen[k * 3], a = cen[k * 3 + 1] / CHROMA, b = cen[k * 3 + 2] / CHROMA;
+    return { hex: labToHex(L, a, b), L, name: nearestName(L, a, b), areas: 0, coils: 0 };
+  });
+  const byName = new Map();
+  palette.forEach(p => { if (!byName.has(p.name)) byName.set(p.name, []); byName.get(p.name).push(p); });
+  for (const group of byName.values()) {
+    if (group.length === 2) { group[0].name += ', lighter'; group[1].name += ', darker'; }
+    else if (group.length > 2) group.forEach((p, i) => { p.name += `, shade ${i + 1} of ${group.length}`; });
+  }
+
+  const coilArea = opt.coilMm * opt.coilMm, regions = [], regionColor = new Int32Array(comp.n);
+  const fsMin = 1.9 * ppm, fsMax = 3.4 * ppm;
+  for (let i = 0; i < comp.n; i++) {
+    const c = remap[comp.color[i]];
+    regionColor[i] = c;
+    palette[c].areas++;
+    palette[c].coils += Math.max(1, Math.round(comp.area[i] / (ppm * ppm) / coilArea));
+    regions.push({
+      color: c, x: (pos[i] % W) + 0.5, y: ((pos[i] / W) | 0) + 0.5,
+      fs: Math.max(fsMin, Math.min(fsMax, maxD[i] * 0.9))
+    });
+  }
+
+  const iters = Math.max(3, Math.min(10, Math.round(coilPx * 0.3)));
+  const traced = traceRegions(lab, W, H, iters, regionColor, palette.length);
+  return { W, H, ppm, palette, regions, lineD: traced.lineD, fillD: traced.fillD };
+}
+
+/* ================= drawing the result ================= */
+const LINE_STYLES = {
+  faint: { color: '#b4b4b4', mm: 0.22, number: '#a6a6a6' },
+  dark:  { color: '#3a3a3a', mm: 0.30, number: '#2b2b2b' },
+  soft:  { color: 'rgba(0,0,0,.28)', mm: 0.18, number: '#000' }
+};
+
+function svgFor(res, o) {
+  const { W, H } = res, st = LINE_STYLES[o.lines], r2 = v => Math.round(v * 100) / 100;
+  let s = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="${-PAD} ${-PAD} ${W + 2 * PAD} ${H + 2 * PAD}" role="img" aria-label="${o.fills ? 'Colored preview' : 'Numbered quilling pattern'}">`;
+  s += `<rect x="0" y="0" width="${W}" height="${H}" fill="#fff"/>`;
+  if (o.fills) res.palette.forEach((p, i) => {
+    s += `<path d="${res.fillD[i]}" fill="${p.hex}" stroke="${p.hex}" stroke-width="0.8" stroke-linejoin="round" fill-rule="evenodd"/>`;
+  });
+  s += `<path d="${res.lineD}" fill="none" stroke="${st.color}" stroke-width="${r2(st.mm * res.ppm)}" stroke-linejoin="round" stroke-linecap="round"/>`;
+  if (o.numbers) {
+    s += `<g font-family="Helvetica, Arial, sans-serif" text-anchor="middle" fill="${st.number}">`;
+    for (const r of res.regions) s += `<text x="${r.x}" y="${r2(r.y + r.fs * 0.35)}" font-size="${r2(r.fs)}">${r.color + 1}</text>`;
+    s += '</g>';
+  }
+  return s + '</svg>';
+}
+
+function spiral(cx, cy, R, turns) {
+  const steps = Math.round(turns * 28); let d = '';
+  for (let i = 0; i <= steps; i++) {
+    const t = i / steps, a = t * turns * 2 * Math.PI, r = R * t;
+    d += (i ? 'L' : 'M') + (cx + r * Math.cos(a)).toFixed(2) + ' ' + (cy + r * Math.sin(a)).toFixed(2);
+  }
+  return d;
+}
+const COIL = spiral(12, 12, 9.2, 3.5);
+function swatch(p) {
+  const ring = p.L < 0.55 ? 'rgba(255,255,255,.38)' : 'rgba(0,0,0,.2)';
+  return `<svg class="sw" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="10.8" fill="${p.hex}" stroke="rgba(0,0,0,.28)" stroke-width="0.8"/><path d="${COIL}" fill="none" stroke="${ring}" stroke-width="1"/></svg>`;
+}
+
+/* ================= page ================= */
+const $ = id => document.getElementById(id);
+const els = {
+  pick: $('pick'), file: $('file'), error: $('error'), colors: $('colors'), colorsOut: $('colorsOut'),
+  coil: $('coil'), coilOut: $('coilOut'), size: $('size'), paper: $('paper'), numbers: $('numbers'),
+  print: $('print'), sheet: $('sheet'), status: $('status'), key: $('key'), printRoot: $('printRoot'),
+  pageStyle: $('pageStyle')
+};
+const state = { src: null, sample: true, view: 'template', res: null, timer: 0 };
+
+const options = () => ({
+  colors: +els.colors.value, coilMm: +els.coil.value, size: els.size.value, paper: els.paper.value,
+  lines: document.querySelector('input[name=lines]:checked').value, numbers: els.numbers.checked
+});
+
+function mk(w, h) { const c = document.createElement('canvas'); c.width = w; c.height = h; return c; }
+
+function scaleTo(src, W, H) {
+  let cur = src, w = src.width, h = src.height;
+  while (w >= W * 2 && h >= H * 2) {
+    const c = mk(Math.max(W, w >> 1), Math.max(H, h >> 1)), g = c.getContext('2d');
+    g.imageSmoothingQuality = 'high'; g.drawImage(cur, 0, 0, c.width, c.height);
+    cur = c; w = c.width; h = c.height;
+  }
+  const out = mk(W, H), g = out.getContext('2d', { willReadFrequently: true });
+  g.imageSmoothingQuality = 'high'; g.drawImage(cur, 0, 0, W, H);
+  return out;
+}
+
+/* Real size of the pattern on paper, in millimeters. */
+function layout(imgW, imgH, o) {
+  const paper = PAPERS[o.paper], land = imgW > imgH;
+  const pw = (land ? paper.h : paper.w) - 2 * MARGIN_MM;
+  const ph = (land ? paper.w : paper.h) - 2 * MARGIN_MM - FOOT_MM;
+  let bw = pw, bh = ph;
+  if (SIZES[o.size]) {
+    const [long, short] = SIZES[o.size];
+    bw = Math.min(pw, land ? long : short); bh = Math.min(ph, land ? short : long);
+  }
+  const s = Math.min(bw / imgW, bh / imgH);
+  return { wmm: imgW * s, hmm: imgH * s, land };
+}
+
+function schedule() {
+  clearTimeout(state.timer);
+  els.status.textContent = 'Working…';
+  state.timer = setTimeout(run, 140);
+}
+
+function run() {
+  const src = state.src;
+  if (!src) return;
+  const o = options(), lay = layout(src.width, src.height, o);
+  const W = Math.max(40, Math.round(lay.wmm * PX_PER_MM)), H = Math.max(40, Math.round(lay.hmm * PX_PER_MM));
+  const data = scaleTo(src, W, H).getContext('2d').getImageData(0, 0, W, H).data;
+  const res = buildTemplate(data, W, H, { colors: o.colors, coilMm: o.coilMm, ppm: W / lay.wmm });
+  res.wmm = lay.wmm; res.hmm = lay.hmm; res.land = lay.land; res.coilMm = o.coilMm;
+  state.res = res;
+  render();
+}
+
+const inches = mm => (mm / 25.4).toFixed(1).replace(/\.0$/, '');
+
+function render() {
+  const res = state.res;
+  if (!res) return;
+  const o = options();
+  els.sheet.style.setProperty('--ar', (res.W / res.H).toFixed(4));
+  if (state.view === 'photo') {
+    const c = mk(state.src.width, state.src.height);
+    c.getContext('2d').drawImage(state.src, 0, 0);
+    c.setAttribute('role', 'img'); c.setAttribute('aria-label', 'The photo');
+    els.sheet.replaceChildren(c);
+  } else if (state.view === 'color') {
+    els.sheet.innerHTML = svgFor(res, { fills: true, lines: 'soft', numbers: false });
+  } else {
+    els.sheet.innerHTML = svgFor(res, { fills: false, lines: o.lines, numbers: o.numbers });
+  }
+  const coils = res.palette.reduce((a, p) => a + p.coils, 0);
+  els.status.textContent =
+    `${state.sample ? 'Sample picture · ' : ''}${inches(res.wmm)} × ${inches(res.hmm)} in · ${res.palette.length} colors · ${res.regions.length} areas · about ${coils} coils at ${res.coilMm} mm`;
+  els.key.innerHTML = res.palette.map((p, i) =>
+    `<li>${swatch(p)}<b>${i + 1}</b><span class="nm" title="${p.name}">${p.name}</span><span class="ct">about ${p.coils} coil${p.coils === 1 ? '' : 's'}</span></li>`).join('');
+}
+
+function buildPrint() {
+  const res = state.res;
+  if (!res) return;
+  const o = options(), paper = PAPERS[o.paper];
+  els.pageStyle.textContent = `@page{size:${paper.css} ${res.land ? 'landscape' : 'portrait'};margin:${MARGIN_MM}mm}`;
+  const wmm = ((res.W + 2 * PAD) / res.ppm).toFixed(2), hmm = ((res.H + 2 * PAD) / res.ppm).toFixed(2);
+  const size = `${inches(res.wmm)} × ${inches(res.hmm)} in (${Math.round(res.wmm)} × ${Math.round(res.hmm)} mm)`;
+  const coils = res.palette.reduce((a, p) => a + p.coils, 0);
+  const rows = res.palette.map((p, i) =>
+    `<tr><td class="n">${i + 1}</td><td>${swatch(p)}</td><td>${p.name}</td><td>${p.areas}</td><td>about ${p.coils}</td></tr>`).join('');
+  els.printRoot.innerHTML =
+    `<section class="p-page"><div class="p-pic" style="width:${wmm}mm;height:${hmm}mm">${svgFor(res, { fills: false, lines: o.lines, numbers: o.numbers })}</div>` +
+    `<p class="p-foot">Quill by Number · ${size} · printed at 100% scale</p></section>` +
+    `<section class="p-page"><h1>Color key</h1><div class="p-key">` +
+    `<div class="p-thumb" style="width:${Math.min(85, res.wmm * 0.6).toFixed(1)}mm">${svgFor(res, { fills: true, lines: 'soft', numbers: false })}</div>` +
+    `<table><thead><tr><th>No.</th><th></th><th>Paper color</th><th>Areas</th><th>Coils</th></tr></thead><tbody>${rows}</tbody></table></div>` +
+    `<p class="p-note">Finished size ${size}. Coil counts are a rough guide for ${res.coilMm} mm coils, about ${coils} in all. ` +
+    `Color names are the closest common paper color, so match the printed swatch when choosing strips.` +
+    `${res.palette.some(p => p.name.includes(', shade ')) ? ' Where a color has shades, shade 1 is the lightest.' : ''}</p></section>`;
+}
+
+/* ================= loading photos ================= */
+function showError(msg) { els.error.textContent = msg; els.error.hidden = !msg; }
+
+async function loadFile(file) {
+  if (!file) return;
+  const url = URL.createObjectURL(file), img = new Image();
+  try {
+    img.src = url;
+    await img.decode();
+    const s = Math.min(1, 1600 / Math.max(img.naturalWidth, img.naturalHeight));
+    const w = Math.max(1, Math.round(img.naturalWidth * s)), h = Math.max(1, Math.round(img.naturalHeight * s));
+    const c = mk(w, h), g = c.getContext('2d');
+    g.fillStyle = '#fff'; g.fillRect(0, 0, w, h);
+    g.imageSmoothingQuality = 'high'; g.drawImage(img, 0, 0, w, h);
+    state.src = c; state.sample = false;
+    showError('');
+    schedule();
+  } catch (err) {
+    showError('That file could not be opened as a picture. JPG and PNG photos work.');
+  } finally {
+    URL.revokeObjectURL(url);
+  }
+}
+
+function drawSample() {
+  const c = mk(1000, 1400), g = c.getContext('2d');
+  const disc = (x, y, r) => { g.beginPath(); g.arc(x, y, r, 0, 7); g.fill(); };
+  g.fillStyle = '#74b9ea'; g.fillRect(0, 0, 1000, 1400);
+  g.fillStyle = '#ffffff';
+  disc(150, 240, 62); disc(232, 206, 84); disc(322, 246, 60); disc(238, 262, 70);
+  disc(742, 150, 54); disc(820, 124, 72); disc(894, 160, 50); disc(816, 172, 58);
+  g.fillStyle = '#9ccb7a'; g.beginPath(); g.moveTo(0, 1000); g.bezierCurveTo(260, 860, 540, 1030, 1000, 910); g.lineTo(1000, 1400); g.lineTo(0, 1400); g.fill();
+  g.fillStyle = '#5a9a48'; g.beginPath(); g.moveTo(0, 1170); g.bezierCurveTo(300, 1060, 700, 1250, 1000, 1130); g.lineTo(1000, 1400); g.lineTo(0, 1400); g.fill();
+  g.strokeStyle = '#24612a'; g.lineWidth = 46; g.lineCap = 'round';
+  g.beginPath(); g.moveTo(505, 1400); g.quadraticCurveTo(545, 1010, 500, 720); g.stroke();
+  g.fillStyle = '#24612a';
+  g.beginPath(); g.ellipse(372, 1068, 170, 70, -0.55, 0, 7); g.fill();
+  g.beginPath(); g.ellipse(664, 1168, 165, 66, 0.5, 0, 7); g.fill();
+  for (let i = 0; i < 12; i++) {             // petals alternate two papers so each one is its own area
+    g.save(); g.translate(500, 540); g.rotate(i * Math.PI / 6);
+    g.fillStyle = i % 2 ? '#f08c1a' : '#ffd43b';
+    g.beginPath(); g.ellipse(0, -235, 84, 175, 0, 0, 7); g.fill();
+    g.restore();
+  }
+  g.fillStyle = '#6b3e1e'; disc(500, 540, 138);
+  return c;
+}
+
+/* ================= wiring ================= */
+$('brandCoil').setAttribute('d', spiral(22, 22, 15, 3));
+els.pick.addEventListener('click', () => els.file.click());
+els.file.addEventListener('change', () => { loadFile(els.file.files[0]); els.file.value = ''; });
+
+els.colors.addEventListener('input', () => { els.colorsOut.textContent = els.colors.value; schedule(); });
+els.coil.addEventListener('input', () => { els.coilOut.textContent = els.coil.value + ' mm'; schedule(); });
+els.size.addEventListener('change', schedule);
+els.paper.addEventListener('change', schedule);
+els.numbers.addEventListener('change', render);
+document.querySelectorAll('input[name=lines]').forEach(r => r.addEventListener('change', render));
+
+document.querySelectorAll('.tabs button').forEach(b => b.addEventListener('click', () => {
+  state.view = b.dataset.view;
+  document.querySelectorAll('.tabs button').forEach(x => x.setAttribute('aria-pressed', String(x === b)));
+  render();
+}));
+
+els.print.addEventListener('click', () => { buildPrint(); window.print(); });
+window.addEventListener('beforeprint', buildPrint);
+
+let dragDepth = 0;
+window.addEventListener('dragenter', e => { e.preventDefault(); dragDepth++; document.body.classList.add('dragging'); });
+window.addEventListener('dragover', e => e.preventDefault());
+window.addEventListener('dragleave', () => { if (--dragDepth <= 0) { dragDepth = 0; document.body.classList.remove('dragging'); } });
+window.addEventListener('drop', e => {
+  e.preventDefault(); dragDepth = 0; document.body.classList.remove('dragging');
+  const f = [...(e.dataTransfer?.files || [])].find(f => f.type.startsWith('image/')) || e.dataTransfer?.files?.[0];
+  if (f) loadFile(f);
+});
+window.addEventListener('paste', e => {
+  const f = [...(e.clipboardData?.files || [])].find(f => f.type.startsWith('image/'));
+  if (f) loadFile(f);
+});
+
+state.src = drawSample();
+run();
+})();
+</script>
+</body>
+</html>
