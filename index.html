@@ -171,14 +171,20 @@ body.dragging .drop{display:flex}
 'use strict';
 
 /* ================= settings ================= */
-const PX_PER_MM = 2.5;        // working resolution of the pattern
+const PX_PER_MM = { min: 2.5, max: 4 };   // working resolution of the pattern; fine detail needs more
+const PX_PER_PIECE = 6;       // pixels across the narrowest piece
 const MARGIN_MM = 8;          // printer margin
 const FOOT_MM = 8;            // room for the caption under the printed pattern
 const CHROMA = 1.6;           // how much hue counts against lightness when grouping colors
 const MIN_GAP = 0.075;        // two colors closer than this would be the same paper, so they become one
                               // (asking for more than 8 colors tightens it, so finer shades are allowed)
 const SHEET = { w: 210, h: 279.4 };   // the part US Letter and A4 share, so a full-page pattern fits either one
-const PIECE_MM = { coarse: 24, fine: 2.5 };   // narrowest piece allowed at the lowest and highest Detail setting
+const PIECE_MM = { coarse: 15, fine: 1.5 };   // narrowest piece allowed at the lowest and highest Detail setting
+const ACCENT_GAP = 0.14;      // an accent color is at least this different from every other chosen color
+const ACCENT_SHARE = 0.0002;  // ...and covers at least this fraction of the photo
+const ACCENT_LIGHT = 0.6;     // for accents a change of hue counts more than a change of lightness
+const STAND_OUT = [0.12, 0.30];   // how different an area is from its surroundings: starts to count / fully counts
+const ACCENT_SHRINK = 0.6;    // an area that fully stands out may be this much narrower than Detail allows
 const SIZES = { small: [152.4, 101.6], medium: [177.8, 127] };   // long side, short side in mm
 const PAD = 1.5;              // viewBox padding so the outer frame line isn't clipped
 
@@ -241,15 +247,6 @@ function nearestName(L, a, b) {
   return best.name;
 }
 
-function mulberry32(a) {
-  return () => {
-    a |= 0; a = a + 0x6D2B79F5 | 0;
-    let t = Math.imul(a ^ a >>> 15, 1 | a);
-    t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t;
-    return ((t ^ t >>> 14) >>> 0) / 4294967296;
-  };
-}
-
 /* ================= image helpers ================= */
 function boxH(src, dst, W, H, r) {
   const inv = 1 / (2 * r + 1);
@@ -274,61 +271,111 @@ function boxV(src, dst, W, H, r) {
   }
 }
 
-/* Pick up to `want` paper colors that cover the photo and can be told apart.
-   Seeds go to colors that are both common in the photo and far from the colors already
-   chosen, then k-means settles them. Nothing here is random, so the same photo and
-   settings always give the same pattern. */
-function kmeans(P, N, want, rand) {
-  const n = Math.min(N, 24000);
-  const sa = new Float32Array(n), sb = new Float32Array(n), sc = new Float32Array(n);
-  for (let j = 0; j < n; j++) { const i = Math.floor(rand() * N); sa[j] = P[0][i]; sb[j] = P[1][i]; sc[j] = P[2][i]; }
-
-  // Sort the sample into small color cells; a cell's count says how much of the photo is that color.
-  const CELL = 0.05, cells = new Map();
-  for (let j = 0; j < n; j++) {
-    const key = Math.floor(sa[j] / CELL) + 64 * (Math.floor(sb[j] / CELL) + 32) + 4096 * (Math.floor(sc[j] / CELL) + 32);
-    let c = cells.get(key);
-    if (!c) cells.set(key, c = [0, 0, 0, 0]);
-    c[0] += sa[j]; c[1] += sb[j]; c[2] += sc[j]; c[3]++;
+/* Pick up to `want` paper colors for the photo.
+   Most go to the colors that cover the picture. A few are held back for accents: colors
+   that are small in area but unlike anything else, such as a bird's red head. An accent
+   keeps its own color and is never averaged into its surroundings. Nothing is random,
+   so the same photo and settings always give the same colors. */
+function pickPalette(rgba, W, H, want) {
+  const N = W * H, A = new Float32Array(N), B = new Float32Array(N), C = new Float32Array(N);
+  for (let i = 0, j = 0; i < N; i++, j += 4) {
+    const c = rgbToLab(rgba[j], rgba[j + 1], rgba[j + 2]);
+    A[i] = c[0]; B[i] = c[1] * CHROMA; C[i] = c[2] * CHROMA;
   }
-  const cell = [...cells.values()].map(c => [c[0] / c[3], c[1] / c[3], c[2] / c[3], c[3]]);
 
-  const cen = new Float32Array(want * 3), sums = new Float64Array(want * 3), cnt = new Uint32Array(want);
+  // Sort the photo into small color cells. A pixel counts fully when its neighbors look
+  // like it and hardly at all on an edge, so the in-between colors along outlines don't
+  // pass for real ones.
+  const CELL = 0.04, EDGE = 0.05, cells = new Map();
+  let total = 0;
+  for (let y = 0, i = 0; y < H; y++) for (let x = 0; x < W; x++, i++) {
+    const r = x < W - 1 ? i + 1 : i - 1, d = y < H - 1 ? i + W : i - W;
+    const g2 = Math.max((A[i] - A[r]) ** 2 + (B[i] - B[r]) ** 2 + (C[i] - C[r]) ** 2,
+                        (A[i] - A[d]) ** 2 + (B[i] - B[d]) ** 2 + (C[i] - C[d]) ** 2);
+    const w = 1 / (1 + g2 / (EDGE * EDGE));
+    const key = Math.floor(A[i] / CELL) + 64 * (Math.floor(B[i] / CELL) + 32) + 4096 * (Math.floor(C[i] / CELL) + 32);
+    let c = cells.get(key);
+    if (!c) cells.set(key, c = { a: 0, b: 0, c: 0, n: 0, key });
+    c.a += w * A[i]; c.b += w * B[i]; c.c += w * C[i]; c.n += w; total += w;
+  }
+  const cell = [...cells.values()];
+  for (const c of cell) { c.a /= c.n; c.b /= c.n; c.c /= c.n; c.w = Math.pow(c.n, 0.75); }
+
+  // A cell together with the cells touching it: how much of the photo is roughly this color.
+  const around = c => {
+    if (c.m !== undefined) return c;
+    let m = 0, a = 0, b = 0, cc = 0;
+    for (let da = -1; da <= 1; da++) for (let db = -64; db <= 64; db += 64) for (let dc = -4096; dc <= 4096; dc += 4096) {
+      const o = cells.get(c.key + da + db + dc);
+      if (o) { m += o.n; a += o.n * o.a; b += o.n * o.b; cc += o.n * o.c; }
+    }
+    c.m = m; c.ma = a / m; c.mb = b / m; c.mc = cc / m;
+    return c;
+  };
+
+  const cen = new Float32Array(want * 3), fixed = new Uint8Array(want);
+  const sums = new Float64Array(want * 3), cnt = new Float64Array(want);
   const minGap = Math.min(MIN_GAP, MIN_GAP * 8 / want);
   let K = 0;
 
+  const gap2 = c => {             // squared distance from a cell to the nearest color chosen so far
+    let d = Infinity;
+    for (let k = 0; k < K; k++) {
+      const x = c.a - cen[k * 3], y = c.b - cen[k * 3 + 1], z = c.c - cen[k * 3 + 2];
+      d = Math.min(d, x * x + y * y + z * z);
+    }
+    return d;
+  };
+
+  // Next main color: common in the photo and far from the colors already chosen.
   const addSeed = () => {
+    let best = null, bestScore = 0;
+    for (const c of cell) {
+      const d = gap2(c);
+      if (K && d < minGap * minGap) continue;
+      const score = K ? c.w * d : c.w;
+      if (score > bestScore) { bestScore = score; best = c; }
+    }
+    if (!best) return false;
+    cen[K * 3] = best.a; cen[K * 3 + 1] = best.b; cen[K * 3 + 2] = best.c; fixed[K] = 0; K++;
+    return true;
+  };
+
+  // Next accent: the color least like anything chosen so far, as long as a real patch of the
+  // photo has it. Its color is pinned so later steps can't drag it toward its neighbors.
+  const addAccent = () => {
+    const floor = total * ACCENT_SHARE;
     let best = null, bestScore = 0;
     for (const c of cell) {
       let d = Infinity;
       for (let k = 0; k < K; k++) {
-        const x = c[0] - cen[k * 3], y = c[1] - cen[k * 3 + 1], z = c[2] - cen[k * 3 + 2];
+        const x = ACCENT_LIGHT * (c.a - cen[k * 3]), y = c.b - cen[k * 3 + 1], z = c.c - cen[k * 3 + 2];
         d = Math.min(d, x * x + y * y + z * z);
       }
-      if (K && d < minGap * minGap) continue;       // too close to a color we already have
-      const score = K ? c[3] * d : c[3];
+      if (d < ACCENT_GAP * ACCENT_GAP || around(c).m < floor) continue;
+      const score = Math.sqrt(d) * Math.pow(c.m, 0.25);
       if (score > bestScore) { bestScore = score; best = c; }
     }
     if (!best) return false;
-    cen[K * 3] = best[0]; cen[K * 3 + 1] = best[1]; cen[K * 3 + 2] = best[2]; K++;
+    cen[K * 3] = best.ma; cen[K * 3 + 1] = best.mb; cen[K * 3 + 2] = best.mc; fixed[K] = 1; K++;
     return true;
   };
 
   const settle = () => {
     for (let it = 0; it < 16; it++) {
       sums.fill(0); cnt.fill(0);
-      for (let j = 0; j < n; j++) {
+      for (const c of cell) {
         let best = 0, bd = Infinity;
         for (let k = 0; k < K; k++) {
-          const x = sa[j] - cen[k * 3], y = sb[j] - cen[k * 3 + 1], z = sc[j] - cen[k * 3 + 2], d = x * x + y * y + z * z;
+          const x = c.a - cen[k * 3], y = c.b - cen[k * 3 + 1], z = c.c - cen[k * 3 + 2], d = x * x + y * y + z * z;
           if (d < bd) { bd = d; best = k; }
         }
-        sums[best * 3] += sa[j]; sums[best * 3 + 1] += sb[j]; sums[best * 3 + 2] += sc[j]; cnt[best]++;
+        sums[best * 3] += c.w * c.a; sums[best * 3 + 1] += c.w * c.b; sums[best * 3 + 2] += c.w * c.c; cnt[best] += c.w;
       }
       let move = 0;
-      for (let k = 0; k < K; k++) if (cnt[k]) for (let c = 0; c < 3; c++) {
-        const v = sums[k * 3 + c] / cnt[k];
-        move += Math.abs(v - cen[k * 3 + c]); cen[k * 3 + c] = v;
+      for (let k = 0; k < K; k++) if (cnt[k] && !fixed[k]) for (let j = 0; j < 3; j++) {
+        const v = sums[k * 3 + j] / cnt[k];
+        move += Math.abs(v - cen[k * 3 + j]); cen[k * 3 + j] = v;
       }
       if (move < 1e-4) break;
     }
@@ -344,17 +391,24 @@ function kmeans(P, N, want, rand) {
         if (d < bd) { bd = d; bi = i; bj = j; }
       }
       if (bi < 0) break;
-      const wi = cnt[bi] || 1, wj = cnt[bj] || 1;
-      for (let c = 0; c < 3; c++) cen[bi * 3 + c] = (cen[bi * 3 + c] * wi + cen[bj * 3 + c] * wj) / (wi + wj);
+      if (fixed[bj] && !fixed[bi]) { for (let j = 0; j < 3; j++) cen[bi * 3 + j] = cen[bj * 3 + j]; fixed[bi] = 1; }
+      else if (!fixed[bi]) {
+        const wi = cnt[bi] || 1, wj = cnt[bj] || 1;
+        for (let j = 0; j < 3; j++) cen[bi * 3 + j] = (cen[bi * 3 + j] * wi + cen[bj * 3 + j] * wj) / (wi + wj);
+      }
       K--;
-      for (let c = 0; c < 3; c++) cen[bj * 3 + c] = cen[K * 3 + c];
+      for (let j = 0; j < 3; j++) cen[bj * 3 + j] = cen[K * 3 + j];
+      fixed[bj] = fixed[K];
       settle();
     }
   };
 
-  while (K < want && addSeed()) { /* keep seeding */ }
+  const nAccent = Math.max(1, Math.round(want / 4)), nBase = Math.max(2, want - nAccent);
+  while (K < nBase && addSeed()) { /* main colors */ }
   settle(); mergeClose();
-  // Folding frees up slots; spend each one on the next most distinct color, if there is one.
+  for (let i = 0; i < nAccent && K < want && addAccent(); i++) { /* accents */ }
+  settle(); mergeClose();
+  // Any slot still free goes to the next most useful main color, if there is one.
   for (let tries = 0; tries < want && K < want; tries++) {
     const before = K;
     if (!addSeed()) break;
@@ -364,8 +418,9 @@ function kmeans(P, N, want, rand) {
   return cen.slice(0, K * 3);
 }
 
-/* Round off ragged edges: each pixel takes the color that dominates its neighborhood. */
-function smoothLabels(cls, W, H, K, r) {
+/* Round off ragged edges: each pixel takes the color that dominates its neighborhood.
+   Pixels flagged in `keep` are left exactly as they are. */
+function smoothLabels(cls, W, H, K, r, keep) {
   const N = W * H, best = new Float32Array(N).fill(-1), out = new Uint8Array(N);
   const m = new Float32Array(N), t = new Float32Array(N);
   for (let k = 0; k < K; k++) {
@@ -375,7 +430,8 @@ function smoothLabels(cls, W, H, K, r) {
     boxH(m, t, W, H, r); boxV(t, m, W, H, r); boxH(m, t, W, H, r); boxV(t, m, W, H, r);
     for (let i = 0; i < N; i++) if (m[i] > best[i]) { best[i] = m[i]; out[i] = k; }
   }
-  cls.set(out);
+  if (!keep) cls.set(out);
+  else for (let i = 0; i < N; i++) if (!keep[i]) cls[i] = out[i];
 }
 
 /* Split the color map into connected areas. */
@@ -603,7 +659,7 @@ function traceRegions(lab, W, H, iters, regionColor, nColors) {
 
 /* ================= photo -> pattern ================= */
 function buildTemplate(rgba, W, H, opt) {
-  const N = W * H, ppm = opt.ppm, minPx = opt.minMm * ppm, rand = mulberry32(20261126);
+  const N = W * H, ppm = opt.ppm, minPx = opt.minMm * ppm, cen = opt.palette, K = cen.length / 3;
 
   const P = [new Float32Array(N), new Float32Array(N), new Float32Array(N)];
   for (let i = 0, j = 0; i < N; i++, j += 4) {
@@ -613,7 +669,7 @@ function buildTemplate(rgba, W, H, opt) {
   const t1 = new Float32Array(N);
   for (const p of P) { boxH(p, t1, W, H, 1); boxV(t1, p, W, H, 1); }
 
-  const cen = kmeans(P, N, opt.colors, rand), K = cen.length / 3, cls = new Uint8Array(N);
+  const cls = new Uint8Array(N);
   for (let i = 0; i < N; i++) {
     let best = 0, bd = Infinity;
     for (let k = 0; k < K; k++) {
@@ -622,55 +678,83 @@ function buildTemplate(rgba, W, H, opt) {
     }
     cls[i] = best;
   }
-  smoothLabels(cls, W, H, K, Math.max(1, Math.round(minPx * 0.16)));
+  smoothLabels(cls, W, H, K, 1);            // clear single-pixel speckle
 
-  // Merge away every area narrower than the smallest piece allowed, smallest first, until none are left.
   const lab = new Int32Array(N), dist = new Float32Array(N);
-  const need = minPx * 0.5 * 0.85;
+  const need = minPx * 0.5 * 0.85;                                  // how big a circle an ordinary area must hold
+  const floor = Math.min(need, PIECE_MM.fine * ppm * 0.5 * 0.85);   // nothing is ever narrower than the finest piece
   const gap = (a, b) => Math.hypot(cen[a * 3] - cen[b * 3], cen[a * 3 + 1] - cen[b * 3 + 1], cen[a * 3 + 2] - cen[b * 3 + 2]);
   let comp, maxD, pos;
-  for (let round = 0; ; round++) {
-    comp = components(cls, W, H, lab);
-    distToBoundary(lab, W, H, dist);
-    const n = comp.n;
-    maxD = new Float32Array(n); pos = new Int32Array(n);
-    for (let p = 0; p < N; p++) { const r = lab[p]; if (dist[p] > maxD[r]) { maxD[r] = dist[p]; pos[r] = p; } }
-    if (n < 2 || round >= 80) break;
 
-    const isSmall = new Uint8Array(n), small = [];
-    for (let i = 0; i < n; i++) if (maxD[i] < need) { isSmall[i] = 1; small.push(i); }
-    if (!small.length) break;
+  // Merge away every area that is too small, smallest first, until none are left.
+  const mergeSmall = () => {
+    for (let round = 0; ; round++) {
+      comp = components(cls, W, H, lab);
+      distToBoundary(lab, W, H, dist);
+      const n = comp.n;
+      maxD = new Float32Array(n); pos = new Int32Array(n);
+      for (let p = 0; p < N; p++) { const r = lab[p]; if (dist[p] > maxD[r]) { maxD[r] = dist[p]; pos[r] = p; } }
+      if (n < 2 || round >= 80) return;
 
-    const borders = new Map();
-    const add = (a, b) => { const k = a * n + b; borders.set(k, (borders.get(k) || 0) + 1); };
-    for (let y = 0, p = 0; y < H; y++) for (let x = 0; x < W; x++, p++) {
-      const a = lab[p];
-      if (x < W - 1) { const b = lab[p + 1]; if (a !== b) { if (isSmall[a]) add(a, b); if (isSmall[b]) add(b, a); } }
-      if (y < H - 1) { const b = lab[p + W]; if (a !== b) { if (isSmall[a]) add(a, b); if (isSmall[b]) add(b, a); } }
+      const maybe = new Uint8Array(n);
+      let any = false;
+      for (let i = 0; i < n; i++) if (maxD[i] < need) { maybe[i] = 1; any = true; }
+      if (!any) return;
+
+      const borders = new Map();
+      const add = (a, b) => { const k = a * n + b; borders.set(k, (borders.get(k) || 0) + 1); };
+      for (let y = 0, p = 0; y < H; y++) for (let x = 0; x < W; x++, p++) {
+        const a = lab[p];
+        if (x < W - 1) { const b = lab[p + 1]; if (a !== b) { if (maybe[a]) add(a, b); if (maybe[b]) add(b, a); } }
+        if (y < H - 1) { const b = lab[p + W]; if (a !== b) { if (maybe[a]) add(a, b); if (maybe[b]) add(b, a); } }
+      }
+      const lists = new Map();
+      for (const [k, border] of borders) {
+        const a = Math.floor(k / n), b = k % n;
+        if (!lists.has(a)) lists.set(a, []);
+        lists.get(a).push({ id: b, border, colorGap: gap(comp.color[a], comp.color[b]), area: comp.area[b] });
+      }
+
+      // An area whose color stands apart from everything around it is allowed to be much
+      // smaller than an ordinary one. That is how a red head survives on a brown bird.
+      const small = [];
+      for (let i = 0; i < n; i++) {
+        const ns = maybe[i] && lists.get(i);
+        if (!ns) continue;
+        let b = 0, g = 0;
+        for (const q of ns) { b += q.border; g += q.border * q.colorGap; }
+        const t = Math.min(1, Math.max(0, (g / b - STAND_OUT[0]) / (STAND_OUT[1] - STAND_OUT[0])));
+        const allowed = Math.max(floor, need * (1 - ACCENT_SHRINK * t * t * (3 - 2 * t)));
+        if (maxD[i] < allowed) small.push(i);
+      }
+      if (!small.length) return;
+
+      small.sort((a, b) => comp.area[a] - comp.area[b]);
+      const into = new Int32Array(n).fill(-1), grew = new Uint8Array(n);
+      for (const a of small) {
+        if (grew[a]) continue;               // it just absorbed something; judge it again next round
+        let t = chooseMergeTarget({ id: a, area: comp.area[a] }, lists.get(a));
+        while (into[t] !== -1) t = into[t];
+        if (t === a) continue;
+        into[a] = t; grew[t] = 1;
+      }
+      for (let p = 0; p < N; p++) {
+        let r = lab[p];
+        if (into[r] === -1) continue;
+        while (into[r] !== -1) r = into[r];
+        cls[p] = comp.color[r];
+      }
     }
-    const lists = new Map();
-    for (const [k, border] of borders) {
-      const a = Math.floor(k / n), b = k % n;
-      if (!lists.has(a)) lists.set(a, []);
-      lists.get(a).push({ id: b, border, colorGap: gap(comp.color[a], comp.color[b]), area: comp.area[b] });
-    }
-    small.sort((a, b) => comp.area[a] - comp.area[b]);
-    const into = new Int32Array(n).fill(-1), grew = new Uint8Array(n);
-    for (const a of small) {
-      if (grew[a]) continue;               // it just absorbed something; judge it again next round
-      const ns = lists.get(a);
-      if (!ns) continue;
-      let t = chooseMergeTarget({ id: a, area: comp.area[a] }, ns);
-      while (into[t] !== -1) t = into[t];
-      if (t === a) continue;
-      into[a] = t; grew[t] = 1;
-    }
-    for (let p = 0; p < N; p++) {
-      let r = lab[p];
-      if (into[r] === -1) continue;
-      while (into[r] !== -1) r = into[r];
-      cls[p] = comp.color[r];
-    }
+  };
+  mergeSmall();
+
+  // Round off ragged outlines. Areas too small to survive the rounding keep their own shape.
+  const rs = Math.round(minPx * 0.16);
+  if (rs > 1) {
+    const keep = new Uint8Array(N);
+    for (let p = 0; p < N; p++) if (maxD[lab[p]] < 2 * rs + 1) keep[p] = 1;
+    smoothLabels(cls, W, H, K, rs, keep);
+    mergeSmall();
   }
 
   // Number the colors that survived, lightest paper first.
@@ -694,7 +778,7 @@ function buildTemplate(rgba, W, H, opt) {
   }
 
   const regions = [], regionColor = new Int32Array(comp.n);
-  const fsMin = 1.5 * ppm, fsMax = 3.4 * ppm;
+  const fsMin = 1.0 * ppm, fsMax = 3.4 * ppm;
   for (let i = 0; i < comp.n; i++) {
     const c = remap[comp.color[i]];
     regionColor[i] = c;
@@ -707,7 +791,8 @@ function buildTemplate(rgba, W, H, opt) {
 
   const iters = Math.max(3, Math.min(10, Math.round(minPx * 0.3)));
   const traced = traceRegions(lab, W, H, iters, regionColor, palette.length);
-  return { W, H, ppm, palette, regions, lineD: traced.lineD, fillD: traced.fillD };
+  const lineScale = Math.max(0.55, Math.min(1, opt.minMm / 4));   // thinner lines when the pieces get tiny
+  return { W, H, ppm, palette, regions, lineScale, lineD: traced.lineD, fillD: traced.fillD };
 }
 
 /* ================= drawing the result ================= */
@@ -724,7 +809,7 @@ function svgFor(res, o) {
   if (o.fills) res.palette.forEach((p, i) => {
     s += `<path d="${res.fillD[i]}" fill="${p.hex}" stroke="${p.hex}" stroke-width="0.8" stroke-linejoin="round" fill-rule="evenodd"/>`;
   });
-  s += `<path d="${res.lineD}" fill="none" stroke="${st.color}" stroke-width="${r2(st.mm * res.ppm)}" stroke-linejoin="round" stroke-linecap="round"/>`;
+  s += `<path d="${res.lineD}" fill="none" stroke="${st.color}" stroke-width="${r2(st.mm * res.lineScale * res.ppm)}" stroke-linejoin="round" stroke-linecap="round"/>`;
   if (o.numbers) {
     s += `<g font-family="Helvetica, Arial, sans-serif" text-anchor="middle" fill="${st.number}">`;
     for (const r of res.regions) s += `<text x="${r.x}" y="${r2(r.y + r.fs * 0.35)}" font-size="${r2(r.fs)}">${r.color + 1}</text>`;
@@ -755,7 +840,7 @@ const els = {
   print: $('print'), sheet: $('sheet'), status: $('status'), key: $('key'), printRoot: $('printRoot'),
   pageStyle: $('pageStyle')
 };
-const state = { src: null, sample: true, view: 'template', res: null, timer: 0 };
+const state = { src: null, sample: true, view: 'template', res: null, timer: 0, pal: null };
 
 /* Detail 1..10 -> narrowest piece in millimeters at print size. Each step shrinks it by the
    same ratio, so the slider feels even from big simple shapes down to tiny ones. */
@@ -805,9 +890,20 @@ function run() {
   const src = state.src;
   if (!src) return;
   const o = options(), lay = layout(src.width, src.height, o);
-  const W = Math.max(40, Math.round(lay.wmm * PX_PER_MM)), H = Math.max(40, Math.round(lay.hmm * PX_PER_MM));
+
+  // Colors depend only on the photo and how many were asked for, so moving Detail or Size
+  // never changes them.
+  if (!state.pal || state.pal.colors !== o.colors) {
+    const s = Math.min(1, 512 / Math.max(src.width, src.height));
+    const aw = Math.max(8, Math.round(src.width * s)), ah = Math.max(8, Math.round(src.height * s));
+    const px = scaleTo(src, aw, ah).getContext('2d').getImageData(0, 0, aw, ah).data;
+    state.pal = { colors: o.colors, cen: pickPalette(px, aw, ah, o.colors) };
+  }
+
+  const density = Math.min(PX_PER_MM.max, Math.max(PX_PER_MM.min, PX_PER_PIECE / o.minMm));
+  const W = Math.max(40, Math.round(lay.wmm * density)), H = Math.max(40, Math.round(lay.hmm * density));
   const data = scaleTo(src, W, H).getContext('2d').getImageData(0, 0, W, H).data;
-  const res = buildTemplate(data, W, H, { colors: o.colors, minMm: o.minMm, ppm: W / lay.wmm });
+  const res = buildTemplate(data, W, H, { palette: state.pal.cen, minMm: o.minMm, ppm: W / lay.wmm });
   res.wmm = lay.wmm; res.hmm = lay.hmm; res.land = lay.land;
   state.res = res;
   render();
@@ -868,7 +964,7 @@ async function loadFile(file) {
     const c = mk(w, h), g = c.getContext('2d');
     g.fillStyle = '#fff'; g.fillRect(0, 0, w, h);
     g.imageSmoothingQuality = 'high'; g.drawImage(img, 0, 0, w, h);
-    state.src = c; state.sample = false;
+    state.src = c; state.sample = false; state.pal = null;
     showError('');
     schedule();
   } catch (err) {
