@@ -88,15 +88,12 @@ body.dragging .drop{display:flex}
   .p-pic{margin:0 auto}
   .p-pic svg{display:block;width:100%;height:100%}
   .p-foot{margin:2mm 0 0;text-align:center;font-size:7.5pt;color:#9a9a9a}
-  .p-key{display:flex;gap:9mm;align-items:flex-start}
-  .p-thumb{flex:none}
-  .p-thumb svg{display:block;width:100%;height:auto}
-  .p-key table{border-collapse:collapse;font-size:10.5pt}
-  .p-key td{padding:1.1mm 5mm 1.1mm 0;vertical-align:middle;white-space:nowrap}
-  .p-key td.n{font-weight:700;text-align:right;padding-right:3mm}
-  .p-key .sw{width:6.5mm;height:6.5mm;display:block}
-  .p-key td.c{color:#555}
-  .p-note{margin-top:7mm;font-size:9.5pt;color:#555}
+  .p-key{list-style:none;margin:5mm 0 0;padding:0;display:grid;gap:1.5mm 6mm;font-size:10pt}
+  .p-key li{display:flex;align-items:center;gap:2.5mm;min-width:0}
+  .p-key b{min-width:5mm;text-align:right}
+  .p-key .sw{width:6.5mm;height:6.5mm;flex:none}
+  .p-key span{flex:1;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .p-key i{font-style:normal;color:#555}
 }
 </style>
 </head>
@@ -147,7 +144,7 @@ body.dragging .drop{display:flex}
 
     <hr>
 
-    <button id="print" class="btn btn-print" type="button" title="Two pages: the pattern at real size, then the color key">Print</button>
+    <button id="print" class="btn btn-print" type="button" title="Two pages: the colored picture at real size, then the numbered pattern and color key">Print</button>
   </aside>
 
   <main class="stage">
@@ -932,22 +929,25 @@ function render() {
     `<li title="${p.name}, ${pct(p)} of the picture">${swatch(p)}<b>${i + 1}</b><span class="nm">${p.name}</span><span class="ct">${pct(p)}</span></li>`).join('');
 }
 
+/* Page 1: the colored picture at its real size. Page 2: the numbered pattern, as large as
+   fits, with the color key under it. */
 function buildPrint() {
   const res = state.res;
   if (!res) return;
   const o = options();
   els.pageStyle.textContent = `@page{size:${res.land ? 'landscape' : 'portrait'};margin:${MARGIN_MM}mm}`;
-  const wmm = ((res.W + 2 * PAD) / res.ppm).toFixed(2), hmm = ((res.H + 2 * PAD) / res.ppm).toFixed(2);
-  const size = `${inches(res.wmm)} × ${inches(res.hmm)} in`;
-  const rows = res.palette.map((p, i) =>
-    `<tr><td class="n">${i + 1}</td><td>${swatch(p)}</td><td>${p.name}</td><td class="c">${pct(p)}</td></tr>`).join('');
+  const wmm = (res.W + 2 * PAD) / res.ppm, hmm = (res.H + 2 * PAD) / res.ppm;
+
+  const pageW = (res.land ? SHEET.h : SHEET.w) - 2 * MARGIN_MM, pageH = (res.land ? SHEET.w : SHEET.h) - 2 * MARGIN_MM;
+  const cols = res.land ? 4 : 3, keyH = 5 + Math.ceil(res.palette.length / cols) * 8 + 4;
+  const fit = Math.min(1, pageW / wmm, (pageH - keyH) / hmm);
+
+  const key = res.palette.map((p, i) => `<li><b>${i + 1}</b>${swatch(p)}<span>${p.name}</span><i>${pct(p)}</i></li>`).join('');
   els.printRoot.innerHTML =
-    `<section class="p-page"><div class="p-pic" style="width:${wmm}mm;height:${hmm}mm">${svgFor(res, { fills: false, lines: o.lines, numbers: o.numbers })}</div>` +
-    `<p class="p-foot">${size}</p></section>` +
-    `<section class="p-page"><div class="p-key">` +
-    `<div class="p-thumb" style="width:${Math.min(85, res.wmm * 0.6).toFixed(1)}mm">${svgFor(res, { fills: true, lines: 'soft', numbers: false })}</div>` +
-    `<table><tbody>${rows}</tbody></table></div>` +
-    `<p class="p-note">${size} · ${res.regions.length} areas</p></section>`;
+    `<section class="p-page"><div class="p-pic" style="width:${wmm.toFixed(2)}mm;height:${hmm.toFixed(2)}mm">${svgFor(res, { fills: true, lines: 'soft', numbers: false })}</div>` +
+    `<p class="p-foot">${inches(res.wmm)} × ${inches(res.hmm)} in</p></section>` +
+    `<section class="p-page"><div class="p-pic" style="width:${(wmm * fit).toFixed(2)}mm;height:${(hmm * fit).toFixed(2)}mm">${svgFor(res, { fills: false, lines: o.lines, numbers: o.numbers })}</div>` +
+    `<ol class="p-key" style="grid-template-columns:repeat(${cols},1fr)">${key}</ol></section>`;
 }
 
 /* ================= loading photos ================= */
