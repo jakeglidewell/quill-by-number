@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Quill by Number</title>
-<style id="pageStyle">@page{size:letter portrait;margin:8mm}</style>
+<style id="pageStyle">@page{size:portrait;margin:8mm}</style>
 <style>
 /* Layout: a green cutting mat with one sheet of paper on it; the tool tray runs down the left. */
 :root{
@@ -136,14 +136,6 @@ body.dragging .drop{display:flex}
       </select>
     </div>
 
-    <div class="field">
-      <label for="paper">Printer paper</label>
-      <select id="paper">
-        <option value="letter" selected>US Letter</option>
-        <option value="a4">A4</option>
-      </select>
-    </div>
-
     <fieldset class="field">
       <legend>Lines</legend>
       <label class="opt"><input type="radio" name="lines" id="linesFaint" value="faint" checked> Faint, to glue coils on top</label>
@@ -188,7 +180,7 @@ const FOOT_MM = 8;            // room for the caption under the printed pattern
 const CHROMA = 1.6;           // how much hue counts against lightness when grouping colors
 const MIN_GAP = 0.075;        // two colors closer than this would be the same paper, so they become one
                               // (asking for more than 8 colors tightens it, so finer shades are allowed)
-const PAPERS = { letter: { w: 215.9, h: 279.4, css: 'letter' }, a4: { w: 210, h: 297, css: 'A4' } };
+const SHEET = { w: 210, h: 279.4 };   // the part US Letter and A4 share, so a full-page pattern fits either one
 const SIZES = { small: [152.4, 101.6], medium: [177.8, 127] };   // long side, short side in mm
 const PAD = 1.5;              // viewBox padding so the outer frame line isn't clipped
 
@@ -762,14 +754,14 @@ function swatch(p) {
 const $ = id => document.getElementById(id);
 const els = {
   pick: $('pick'), file: $('file'), error: $('error'), colors: $('colors'), colorsOut: $('colorsOut'),
-  coil: $('coil'), coilOut: $('coilOut'), size: $('size'), paper: $('paper'), numbers: $('numbers'),
+  coil: $('coil'), coilOut: $('coilOut'), size: $('size'), numbers: $('numbers'),
   print: $('print'), sheet: $('sheet'), status: $('status'), key: $('key'), printRoot: $('printRoot'),
   pageStyle: $('pageStyle')
 };
 const state = { src: null, sample: true, view: 'template', res: null, timer: 0 };
 
 const options = () => ({
-  colors: +els.colors.value, coilMm: +els.coil.value, size: els.size.value, paper: els.paper.value,
+  colors: +els.colors.value, coilMm: +els.coil.value, size: els.size.value,
   lines: document.querySelector('input[name=lines]:checked').value, numbers: els.numbers.checked
 });
 
@@ -787,11 +779,12 @@ function scaleTo(src, W, H) {
   return out;
 }
 
-/* Real size of the pattern on paper, in millimeters. */
+/* Real size of the pattern on paper, in millimeters. It always keeps the photo's own
+   shape; a wide photo turns the sheet sideways. */
 function layout(imgW, imgH, o) {
-  const paper = PAPERS[o.paper], land = imgW > imgH;
-  const pw = (land ? paper.h : paper.w) - 2 * MARGIN_MM;
-  const ph = (land ? paper.w : paper.h) - 2 * MARGIN_MM - FOOT_MM;
+  const land = imgW > imgH;
+  const pw = (land ? SHEET.h : SHEET.w) - 2 * MARGIN_MM;
+  const ph = (land ? SHEET.w : SHEET.h) - 2 * MARGIN_MM - FOOT_MM;
   let bw = pw, bh = ph;
   if (SIZES[o.size]) {
     const [long, short] = SIZES[o.size];
@@ -846,8 +839,8 @@ function render() {
 function buildPrint() {
   const res = state.res;
   if (!res) return;
-  const o = options(), paper = PAPERS[o.paper];
-  els.pageStyle.textContent = `@page{size:${paper.css} ${res.land ? 'landscape' : 'portrait'};margin:${MARGIN_MM}mm}`;
+  const o = options();
+  els.pageStyle.textContent = `@page{size:${res.land ? 'landscape' : 'portrait'};margin:${MARGIN_MM}mm}`;
   const wmm = ((res.W + 2 * PAD) / res.ppm).toFixed(2), hmm = ((res.H + 2 * PAD) / res.ppm).toFixed(2);
   const size = `${inches(res.wmm)} × ${inches(res.hmm)} in (${Math.round(res.wmm)} × ${Math.round(res.hmm)} mm)`;
   const coils = res.palette.reduce((a, p) => a + p.coils, 0);
@@ -920,7 +913,6 @@ els.file.addEventListener('change', () => { loadFile(els.file.files[0]); els.fil
 els.colors.addEventListener('input', () => { els.colorsOut.textContent = els.colors.value; schedule(); });
 els.coil.addEventListener('input', () => { els.coilOut.textContent = els.coil.value + ' mm'; schedule(); });
 els.size.addEventListener('change', schedule);
-els.paper.addEventListener('change', schedule);
 els.numbers.addEventListener('change', render);
 document.querySelectorAll('input[name=lines]').forEach(r => r.addEventListener('change', render));
 
